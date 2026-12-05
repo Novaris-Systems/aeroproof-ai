@@ -1,0 +1,9 @@
+# Core — runs fully offline, no API keys
+numpy>=1.26
+scikit-learn>=1.4
+python-dotenv>=1.0
+pytest>=8.0
+
+# Optional — enable with AEROPROOF_LLM=anthropic / AEROPROOF_EMBEDDER=voyage
+# anthropic>=0.40
+# voyageai>=0.3

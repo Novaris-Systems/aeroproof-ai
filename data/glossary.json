@@ -1,0 +1,20 @@
+{
+  "_comment": "Domain aliases used for query/document expansion at ingest and search time. Key: canonical term; value: list of aliases. Synthetic, matches the Meridian Air knowledge base.",
+  "unaccompanied minor": ["UMNR", "child travelling alone", "minor travelling alone"],
+  "reduced mobility": ["WCHR", "WCHS", "WCHC", "wheelchair"],
+  "infant": ["INFT", "baby"],
+  "medical": ["MEDA"],
+  "cancellation": ["CNX", "cancelled", "canceled"],
+  "delay": ["DLY", "delayed"],
+  "diversion": ["DIV", "diverted"],
+  "denied boarding": ["DNB", "bumped", "overbooked", "overbooking"],
+  "missed connection": ["MCX"],
+  "weather": ["WX", "storm", "thunderstorm", "fog", "snow"],
+  "air traffic control": ["ATC"],
+  "technical": ["TECH", "mechanical", "defect", "fault"],
+  "crew": ["CREW", "duty time", "duty limit"],
+  "compensation": ["payout", "credits"],
+  "approval tier": ["Tier 0", "Tier 1", "Tier 2", "Tier 3", "approver"],
+  "hotel": ["accommodation", "overnight stay"],
+  "voucher": ["meal", "refreshment"]
+}
