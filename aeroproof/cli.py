@@ -75,6 +75,109 @@ def _cmd_ask(args: argparse.Namespace) -> int:
     return 0
 
 
+def _audit_log(args: argparse.Namespace):
+    from .audit import AuditLog, DEFAULT_AUDIT_PATH
+
+    return AuditLog(Path(args.audit) if getattr(args, "audit", None) else DEFAULT_AUDIT_PATH)
+
+
+def _print_action(a, show_details: bool = False) -> None:
+    flag = "  ⚠ OVERDUE" if a.overdue() else ""
+    esc = "  (escalated)" if a.escalated else ""
+    print(f"{a.action_id}  [{a.status.upper():8}]  Tier {a.required_tier} — {a.approver_role}{esc}{flag}")
+    print(f"    {a.kind}: {a.summary}")
+    print(f"    basis: {', '.join(a.policy_basis)}")
+    print(f"    why:   {a.reason}")
+    if a.evidence_chunk_ids:
+        print(f"    evidence: {', '.join(a.evidence_chunk_ids)}")
+    if a.status != "pending":
+        print(f"    decided: {a.decided_at} by {a.approver} (Tier {a.approver_tier}) — {a.comment or ''}")
+    if show_details and a.details:
+        import json as _json
+
+        print("    details: " + _json.dumps(a.details, ensure_ascii=False))
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    from .data import load_scenario
+    from .workflow import run_scenario
+
+    scenario = load_scenario(Path(args.scenario))
+    result = run_scenario(scenario, get_settings(), _audit_log(args), use_retrieval=not args.no_retrieval)
+    c = result.classification
+    print(f"Run {result.run_id} — {scenario.scenario_id}: {scenario.title}")
+    print(f"Classification: {c['disruption_type']}"
+          + (f" Band {c['delay_band']} ({c['band_reason']})" if c["delay_band"] else "")
+          + f"; cause {c['cause_category']} "
+          + ("within" if c["within_carrier_control"] else "outside" if c["within_carrier_control"] is False else "under investigation —")
+          + " carrier control")
+    print(f"Passengers in extract: {len(result.passengers)}   Options evaluated: {len(result.options)}")
+    for w in result.warnings:
+        print(f"  note: {w}")
+    print(f"\n{len(result.actions)} recommendation(s) pending human approval:\n")
+    for a in result.actions:
+        _print_action(a, show_details=args.details)
+        print()
+    print("Nothing has been executed. Approve or reject with:")
+    print(f"  python -m aeroproof approve <action_id> --approver \"<name>\" --tier <n> [--comment \"...\"]")
+    return 0
+
+
+def _cmd_pending(args: argparse.Namespace) -> int:
+    from .approvals import ApprovalGate
+
+    items = ApprovalGate(_audit_log(args)).pending(run_id=args.run)
+    if not items:
+        print("No pending actions.")
+        return 0
+    for a in items:
+        _print_action(a, show_details=args.details)
+        print()
+    return 0
+
+
+def _cmd_decide(decision: str):
+    def fn(args: argparse.Namespace) -> int:
+        from .approvals import ApprovalError, ApprovalGate
+
+        try:
+            a = ApprovalGate(_audit_log(args)).decide(args.action_id, decision, args.approver, args.tier, args.comment or "")
+        except ApprovalError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 3
+        _print_action(a)
+        return 0
+
+    return fn
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    import json as _json
+
+    log = _audit_log(args)
+    rows = log.for_run(args.run) if args.run else list(log.read())
+    if not rows:
+        print("Audit log is empty." if not args.run else f"No events for run {args.run}.")
+        return 0
+    for r in rows:
+        if args.json:
+            print(_json.dumps(r, ensure_ascii=False))
+        else:
+            rest = {k: v for k, v in r.items() if k not in {"ts", "event", "run_id"}}
+            short = ", ".join(f"{k}={v}" for k, v in list(rest.items())[:4])
+            print(f"{r['ts']}  {r.get('run_id', ''):<24} {r['event']:<28} {short[:140]}")
+    return 0
+
+
+def _cmd_scenarios(args: argparse.Namespace) -> int:
+    from .data import list_scenarios, load_scenario
+
+    for p in list_scenarios():
+        s = load_scenario(p)
+        print(f"{s.scenario_id}  {p}  — {s.title}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="aeroproof", description="AeroProof AI — governed enterprise-agent prototype")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -93,12 +196,45 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--trace-dir", default=None, help="directory to write the JSON trace into")
     p.set_defaults(fn=_cmd_ask)
 
+    # ---- M2: workflow + approval gate ----
+    sub.add_parser("scenarios", help="list disruption scenarios").set_defaults(fn=_cmd_scenarios)
+
+    p = sub.add_parser("run", help="run the disruption workflow on a scenario; recommendations go to the approval gate")
+    p.add_argument("scenario", help="path to a scenario JSON (see: python -m aeroproof scenarios)")
+    p.add_argument("--no-retrieval", action="store_true", help="skip RAG evidence gathering")
+    p.add_argument("--details", action="store_true", help="print action details")
+    p.add_argument("--audit", default=None, help="audit log path (default .aeroproof/audit.jsonl)")
+    p.set_defaults(fn=_cmd_run)
+
+    p = sub.add_parser("pending", help="list actions awaiting human decision")
+    p.add_argument("--run", default=None)
+    p.add_argument("--details", action="store_true")
+    p.add_argument("--audit", default=None)
+    p.set_defaults(fn=_cmd_pending)
+
+    for name, decision in (("approve", "approved"), ("reject", "rejected")):
+        p = sub.add_parser(name, help=f"{name} a pending action as a human approver")
+        p.add_argument("action_id")
+        p.add_argument("--approver", required=True, help="your name / identity (recorded)")
+        p.add_argument("--tier", required=True, type=int, choices=[0, 1, 2, 3], help="your approval tier")
+        p.add_argument("--comment", default="")
+        p.add_argument("--audit", default=None)
+        p.set_defaults(fn=_cmd_decide(decision))
+
+    p = sub.add_parser("audit", help="print the append-only audit log")
+    p.add_argument("--run", default=None)
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--audit", default=None)
+    p.set_defaults(fn=_cmd_audit)
+
     args = parser.parse_args(argv)
     try:
         return int(args.fn(args))
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    except BrokenPipeError:  # output piped into head/less and closed early
+        return 0
 
 
 if __name__ == "__main__":  # pragma: no cover

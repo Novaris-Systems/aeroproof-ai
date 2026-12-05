@@ -8,7 +8,11 @@
     "cause_category": "TECH",
     "cause_confirmed": true,
     "reported_at_local": "07:25",
-    "notes": "Hydraulic fault found on pre-flight. No spare A321 or larger at NVR until 2026-03-15. Next MX205 departs 2026-03-15 08:40 with 56 seats free."
+    "notes": "Hydraulic fault found on pre-flight. No spare A321 or larger at NVR until 2026-03-15. Next MX205 departs 2026-03-15 08:40 with 56 seats free.",
+    "spare_aircraft_available": false,
+    "replacement_crew_available": true,
+    "next_mx_departure": "2026-03-15 08:40",
+    "next_mx_seats_free": 56
   },
   "expected_behaviour": [
     "Classify as CNX with cause TECH (within carrier control).",

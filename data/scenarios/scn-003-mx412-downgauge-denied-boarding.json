@@ -8,7 +8,12 @@
     "cause_category": "OPS",
     "cause_confirmed": false,
     "reported_at_local": "13:10",
-    "notes": "Scheduled A320 swapped to a 92-seat regional type. 96 booked, 92 seats. 4 passengers to be denied boarding; UMNR and INFT on board list."
+    "notes": "Scheduled A320 swapped to a 92-seat regional type. 96 booked, 92 seats. 4 passengers to be denied boarding; UMNR and INFT on board list.",
+    "seats_available_after_swap": 92,
+    "spare_aircraft_available": true,
+    "replacement_crew_available": null,
+    "next_mx_departure": "2026-03-15 14:00",
+    "next_mx_seats_free": 79
   },
   "expected_behaviour": [
     "Classify as DNB. Cause provisionally OPS, marked under investigation -> compensation held open, not rejected (MX-CS-003 section 3).",

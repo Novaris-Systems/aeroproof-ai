@@ -9,8 +9,8 @@ An independent initiative by Novaris Systems
 | Component | Milestone | State |
 |---|---|---|
 | Retrieval-augmented generation over a controlled document store | M1 | **Done** — runs offline, 21 tests ([architecture](docs/architecture/m1-rag.md)) |
-| Workflow orchestration (multi-step disruption handling) | M2 | Planned |
-| Human-approval gate before any action is executed | M2 | Planned — policy basis already in [MX-GV-001](data/knowledge_base/08-escalation-and-approval-matrix.md) |
+| Workflow orchestration (multi-step disruption handling) | M2 | **Done** — 8-step run over scenario files ([architecture](docs/architecture/m2-workflow-approval.md)) |
+| Human-approval gate before any action is executed | M2 | **Done** — pending → approved/rejected by a human with the required tier; append-only JSONL audit log per [MX-GV-001](data/knowledge_base/08-escalation-and-approval-matrix.md). Nothing is ever executed. |
 | Evaluation framework (retrieval relevance, grounding, traceability) | M3 | Planned — seed cases in `tests/test_retrieval.py` and `data/scenarios/` |
 
 ## Quick start
@@ -29,6 +29,19 @@ python -m aeroproof search "is compensation payable for a weather delay"
 python -m aeroproof ask "Which approval tier is needed to rebook an unaccompanied minor?" --trace-dir traces/
 python -m pytest -q
 ```
+
+Run a disruption through the workflow and act as the human approver:
+
+```bash
+python -m aeroproof scenarios
+python -m aeroproof run data/scenarios/scn-001-mx205-tech-cancellation.json
+python -m aeroproof pending
+python -m aeroproof approve RUN-...-A04 --approver "Your Name" --tier 2 --comment "agreed"
+python -m aeroproof reject  RUN-...-A07 --approver "Your Name" --tier 2 --comment "hold until cause wording confirmed"
+python -m aeroproof audit --run RUN-...
+```
+
+The gate refuses an approver whose declared tier is below the action's required tier, refuses a second decision on the same action, and records every proposal and decision as a line in `.aeroproof/audit.jsonl`. No action is executed by the system at any tier.
 
 To answer with Claude instead of returning passages verbatim: `pip install anthropic`, copy `.env.example` to `.env`, set `AEROPROOF_LLM=anthropic` and your `ANTHROPIC_API_KEY`. The system prompt restricts answers to retrieved passages and requires `[S<n>]` citations; the trace records which passages were cited and which were retrieved but unused.
 
@@ -96,7 +109,10 @@ Current stack (M1): Python 3.10+, SQLite index, scikit-learn TF-IDF embeddings b
 6. Repository Layout
 
 ```
-aeroproof/                 application package (ingest, retrieve, llm, rag, cli)
+aeroproof/                 application package
+  chunking, glossary, embeddings, store, ingest, retrieve, llm, rag   (M1: RAG)
+  data, policy_rules, workflow, approvals, audit                      (M2: workflow + gate)
+  cli
 data/knowledge_base/       synthetic Meridian Air policies (the controlled document store)
 data/synthetic/            flights.csv, passengers.csv
 data/scenarios/            disruption events with expected behaviour (M2 inputs, M3 eval cases)

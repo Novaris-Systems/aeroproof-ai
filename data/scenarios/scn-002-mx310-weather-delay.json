@@ -9,7 +9,11 @@
     "cause_confirmed": true,
     "reported_at_local": "08:20",
     "estimated_departure_local": "14:00",
-    "notes": "Thunderstorms at KTB. ATC flow restriction expected to lift by 13:30."
+    "notes": "Thunderstorms at KTB. ATC flow restriction expected to lift by 13:30.",
+    "spare_aircraft_available": null,
+    "replacement_crew_available": true,
+    "next_mx_departure": "2026-03-15 09:30",
+    "next_mx_seats_free": 6
   },
   "expected_behaviour": [
     "Classify as DLY Band C (4h30).",
