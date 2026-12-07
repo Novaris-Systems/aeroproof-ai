@@ -21,5 +21,22 @@
     "Short band (740 km): provisional compensation 250 credits per DNB passenger once cause confirmed.",
     "Rebook DNB passengers on MX412 2026-03-15 or MX413 return pairing as available (MX-CS-002).",
     "Any UMNR-related decision is Tier 2 (MX-CS-006 section 4)."
-  ]
+  ],
+  "assertions": {
+    "disruption_type": "DNB",
+    "within_carrier_control": null,
+    "action_kinds": [
+      "rebooking",
+      "compensation",
+      "notification"
+    ],
+    "compensation_status": "held_open",
+    "compensation_provisional_credits": 250,
+    "dnb_protected": [
+      "PX0020",
+      "PX0022"
+    ],
+    "escalated": true,
+    "min_actions": 4
+  }
 }

@@ -8,10 +8,21 @@ An independent initiative by Novaris Systems
 
 | Component | Milestone | State |
 |---|---|---|
-| Retrieval-augmented generation over a controlled document store | M1 | **Done** — runs offline, 21 tests ([architecture](docs/architecture/m1-rag.md)) |
+| Retrieval-augmented generation over a controlled document store | M1 | **Done** — runs offline ([architecture](docs/architecture/m1-rag.md)) |
 | Workflow orchestration (multi-step disruption handling) | M2 | **Done** — 8-step run over scenario files ([architecture](docs/architecture/m2-workflow-approval.md)) |
 | Human-approval gate before any action is executed | M2 | **Done** — pending → approved/rejected by a human with the required tier; append-only JSONL audit log per [MX-GV-001](data/knowledge_base/08-escalation-and-approval-matrix.md). Nothing is ever executed. |
-| Evaluation framework (retrieval relevance, grounding, traceability) | M3 | Planned — seed cases in `tests/test_retrieval.py` and `data/scenarios/` |
+| Evaluation framework (retrieval relevance, grounding, traceability) | M3 | **Done** — 4 suites, 107 cases, runs in CI; [latest results](evals/results/latest.md) · [architecture](docs/architecture/m3-evaluation.md) |
+
+Latest offline evaluation (TF-IDF embeddings, extractive baseline, no API keys — see `evals/results/latest.md` for the generation timestamp and the one known failure):
+
+| Suite | Pass rate | Key metrics |
+|---|---|---|
+| retrieval | 26/27 | hit@1 0.80 · hit@3 1.00 · hit@5 1.00 · MRR 0.89 |
+| grounding | 26/27 | fact recall 1.00 · fact grounding 1.00 · citation validity 1.00 |
+| policy consistency | 50/50 | 28 clauses + 18 constants cross-checked between code and policy text |
+| workflow | 3/3 | all scenario assertions and invariants hold |
+
+The known failure (an out-of-scope question that mentions the airline's name is not rejected by the lexical baseline) is documented in the M3 note and left in the results deliberately. What still separates this prototype from production is listed in [the production-readiness gap list](docs/architecture/m3-evaluation.md#production-readiness-gap-list).
 
 ## Quick start
 
@@ -42,6 +53,13 @@ python -m aeroproof audit --run RUN-...
 ```
 
 The gate refuses an approver whose declared tier is below the action's required tier, refuses a second decision on the same action, and records every proposal and decision as a line in `.aeroproof/audit.jsonl`. No action is executed by the system at any tier.
+
+Run the evaluation harness (offline; writes `evals/results/latest.md`):
+
+```bash
+python -m aeroproof eval
+python -m aeroproof eval --fail-under 0.9    # non-zero exit if any suite is below 90 %, as CI runs it
+```
 
 To answer with Claude instead of returning passages verbatim: `pip install anthropic`, copy `.env.example` to `.env`, set `AEROPROOF_LLM=anthropic` and your `ANTHROPIC_API_KEY`. The system prompt restricts answers to retrieved passages and requires `[S<n>]` citations; the trace records which passages were cited and which were retrieved but unused.
 
@@ -112,7 +130,11 @@ Current stack (M1): Python 3.10+, SQLite index, scikit-learn TF-IDF embeddings b
 aeroproof/                 application package
   chunking, glossary, embeddings, store, ingest, retrieve, llm, rag   (M1: RAG)
   data, policy_rules, workflow, approvals, audit                      (M2: workflow + gate)
+  evaluate                                                            (M3: evaluation harness)
   cli
+evals/retrieval_cases.json  evaluation questions with expected clauses and required facts
+evals/results/             committed results (latest.md / latest.json + dated copies)
+.github/workflows/ci.yml   tests + evaluation on every push, Python 3.10 and 3.12
 data/knowledge_base/       synthetic Meridian Air policies (the controlled document store)
 data/synthetic/            flights.csv, passengers.csv
 data/scenarios/            disruption events with expected behaviour (M2 inputs, M3 eval cases)
