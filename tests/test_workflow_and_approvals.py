@@ -56,7 +56,15 @@ def test_scn001_cancellation_tech(settings, log):
     assert comp.required_tier == 2  # Tier 1 + escalation (212 pax, UMNR, MEDA)
     assert comp.escalated and "MX-GV-001 §4" in comp.policy_basis
 
-    umnr = [a for a in _by_kind(res, "rebooking") if "UMNR" in a.summary]
+    # MX-CS-003 §7: group members are compensated once, in the group action,
+    # never also in the per-passenger action (regression: double count)
+    group = [a for a in _by_kind(res, "compensation") if "Group" in a.summary]
+    assert len(group) == 1 and group[0].details["group_size"] == 12
+    group_members = {p.passenger_id for p in res.passengers if p.is_group}
+    assert group_members and not group_members & set(comp.details["passenger_ids"])
+    assert comp.details["passengers"] == len(res.passengers) - len(group_members)
+
+    umnr =[a for a in _by_kind(res, "rebooking") if "UMNR" in a.summary]
     assert len(umnr) == 1 and umnr[0].required_tier == 3 and "MX-CS-006 §4" in umnr[0].policy_basis
 
     care = _by_kind(res, "care")[0]
