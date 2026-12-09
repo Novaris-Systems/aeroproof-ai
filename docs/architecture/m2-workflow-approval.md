@@ -52,7 +52,7 @@ The rules file and the markdown must agree. That is a known duplication, chosen 
 
 | Scenario | Classification | Actions | Highest tier | Notable |
 |---|---|---|---|---|
-| SCN-001 MX205 CNX/TECH | Band D, overnight, within control | 7 | 3 | 400 cr × 13; group comp Tier 3; UMNR Tier 3; hotel |
+| SCN-001 MX205 CNX/TECH | Band D, overnight, within control | 7 | 3 | 400 cr × 10 individual pax; group G0R1P2 (12 pax) in one Tier 3 action; UMNR Tier 3; hotel |
 | SCN-002 MX310 DLY/WX | Band C (270 min), outside control | 3 | 2 | No compensation (logged); care 30 cr still owed |
 | SCN-003 MX412 DNB/OPS unconfirmed | DNB, cause under investigation | 4 | 2 | UMNR + INFT protected from DNB; claim held open at 250 cr |
 
@@ -60,6 +60,7 @@ The rules file and the markdown must agree. That is a known duplication, chosen 
 
 - Passenger CSV is a 24-row extract; counts use `booked` from `flights.csv` for escalation and the extract for per-passenger actions, and the run says so.
 - Overdue flagging (`MX-GV-001 §5`) compares wall-clock time with proposal time; there is no clock injection yet, so it is exercised only lightly in tests.
+- Group compensation (MX-CS-003 §7) is one action per group PNR; group members are excluded from the per-passenger compensation action so nobody is counted twice (found and fixed in review, 10 Dec 2026).
 - The LLM is not used in M2. It can draft better notifications later; the rules deliberately do not depend on it.
 
 ## Next
