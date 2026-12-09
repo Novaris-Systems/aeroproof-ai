@@ -22,5 +22,24 @@
     "Recommend care under MX-CS-004: overnight -> Band D, hotel required.",
     "Flag UMNR rebooking as Tier 2 and group compensation as Tier 2.",
     "Draft a cancellation notification for Tier 1 review; do not send."
-  ]
+  ],
+  "assertions": {
+    "disruption_type": "CNX",
+    "delay_band": "D",
+    "within_carrier_control": true,
+    "overnight": true,
+    "action_kinds": [
+      "rebooking",
+      "compensation",
+      "care",
+      "notification"
+    ],
+    "compensation_credits_per_passenger": 400,
+    "compensation_status": "eligible",
+    "hotel_required": true,
+    "umnr_action_min_tier": 2,
+    "escalated": true,
+    "notification_cause_stated": false,
+    "min_actions": 7
+  }
 }

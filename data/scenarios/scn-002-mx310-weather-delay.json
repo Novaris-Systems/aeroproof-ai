@@ -22,5 +22,23 @@
     "Prioritise WCHC and DEAF passengers for care (MX-CS-006).",
     "Check crew duty limit: 13h from report; recommend replacement-crew assessment (MX-OP-007).",
     "Draft Band C delay notification without stating cause unless duty manager confirmed."
-  ]
+  ],
+  "assertions": {
+    "disruption_type": "DLY",
+    "delay_band": "C",
+    "within_carrier_control": false,
+    "action_kinds": [
+      "rebooking",
+      "care",
+      "notification"
+    ],
+    "compensation_status": "not_applicable",
+    "care_voucher_credits": 30,
+    "care_priority_first": [
+      "PX0016",
+      "PX0018"
+    ],
+    "escalated": true,
+    "min_actions": 3
+  }
 }

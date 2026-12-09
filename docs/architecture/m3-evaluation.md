@@ -1,0 +1,56 @@
+# M3 — Evaluation Harness
+
+**Status:** implemented, runs offline in CI on every push. Results in [`evals/results/latest.md`](../../evals/results/latest.md), regenerated with `python -m aeroproof eval`.
+
+## What is measured, and why these four
+
+The public claim is "an evaluation framework scoring retrieval relevance, grounding and traceability". Each of those words gets a suite, plus one that keeps the code honest against the policy documents.
+
+| Suite | Question it answers | Cases | Source |
+|---|---|---|---|
+| **retrieval** | Does the right clause come back, and how high? | 25 in-scope + 2 out-of-scope | `evals/retrieval_cases.json` |
+| **grounding** | Does the answer state the required facts, cite valid passages, and are those facts actually in the cited passage? | same 27 | same file, via the full `ask` pipeline |
+| **policy_consistency** | Does every clause cited in code exist in the knowledge base, and do the numbers the rules encode appear in the clause they cite? | 28 clauses + 18 constants + 4 roles | regex over `policy_rules.py` / `workflow.py` vs the markdown |
+| **workflow** | After a run, do the scenario's `assertions` hold, and are the invariants intact (all actions pending, every action has a basis and evidence)? | 3 scenarios | `data/scenarios/*.json` `assertions` block |
+
+Metrics: hit@1/3/5, MRR, out-of-scope rejection, fact recall, fact grounding, citation validity, citation coverage, and pass rates. Definitions are printed in every results file so a reader never has to find this page.
+
+## Results, first run (offline, TF-IDF, extractive)
+
+| Suite | Pass rate | Headline |
+|---|---|---|
+| retrieval | 26/27 | hit@1 0.80 · hit@3 1.00 · hit@5 1.00 · MRR 0.89 |
+| grounding | 26/27 | fact recall 1.00 · fact grounding 1.00 · citation validity 1.00 |
+| policy_consistency | 50/50 | no drift between policy text and rules |
+| workflow | 3/3 | all assertions and invariants hold |
+
+**The one failure is real and is kept on purpose.** Case N02, *"What is Meridian Air's share price today?"*, retrieves passages with score 0.32 because every document mentions Meridian Air. A lexical embedder cannot separate on-domain vocabulary from an answerable question, so the extractive baseline cannot decline it. The intended mitigation is the LLM path's refusal rule ("Not covered by the available policy documents"), which has not yet been executed with a key. The harness reports it rather than hiding it; when the Anthropic path is verified, its results will be committed as a separate dated file (`evals/results/<date>-anthropic.md`) so the two are never conflated.
+
+## Design decisions
+
+1. **Cases are data, metrics are code.** Adding a question is a JSON edit; changing how a metric is computed is a reviewed code change with a test.
+2. **Grounding is checked against *cited* text, not retrieved text.** An answer that happens to be right but cites the wrong passage fails. This is the traceability claim made testable.
+3. **Consistency is enforced, not promised.** `test_consistency_detects_drift` edits a number in a copy of the compensation policy and asserts the suite fails. The duplication flagged in M2 now has a tripwire.
+4. **CI fails under 90 %.** `.github/workflows/ci.yml` runs tests and the harness on Python 3.10 and 3.12 and uploads the results as an artifact; any suite under 0.9 fails the build.
+5. **Results are committed.** `evals/results/latest.md` is in git so a reader sees numbers on the repo page, with the generation timestamp and backend configuration on line 3.
+
+## Production-readiness gap list
+
+What separates this prototype from something an enterprise could run. Each item is a deliberate non-goal of the prototype, listed so nobody mistakes the demo for a product.
+
+| Area | Current state | Needed for production |
+|---|---|---|
+| Execution | Approved actions are records; nothing calls a real system | Executors with idempotency keys, retries, and compensating actions; the gate as a hard dependency of every executor |
+| Identity and authorisation | Approver name and tier are typed on the CLI and trusted | SSO-backed identity, tier from a directory, signed decisions |
+| Audit log | Append-only JSONL on local disk | Tamper-evident store (hash chain or WORM object storage), retention policy, export for regulators |
+| Secrets | `.env` on the operator's machine | Vault or cloud secret manager; no keys in process environment for long-running services |
+| Retrieval | TF-IDF, full scan, single SQLite file | Dense embeddings, ANN index, ingestion pipeline with document versioning and access control per document |
+| LLM path | Wired, unverified | Verified against the harness; prompt-injection tests on retrieved content; rate limits and cost controls |
+| Observability | CLI output and the audit log | Structured logs, traces per run, metrics on approval latency and overdue actions, alerting |
+| Deployment | `python -m aeroproof` on a laptop | Containerised service, API, scheduler for overdue checks, health endpoints |
+| Data | Synthetic CSV extract | Connectors to operational systems, PII handling, data-retention rules |
+| Security review | None | Threat model, dependency scanning, penetration test before any client data |
+
+## Next
+
+**M4 — public-facing polish:** README badges (CI, tests, eval pass rate), architecture diagram, demo GIF of `run → approve → audit`, and a `CONTRIBUTING.md`. Then the Anthropic-path verification run on the owner's machine, committed as its own results file.

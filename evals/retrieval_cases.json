@@ -1,0 +1,32 @@
+{
+  "_comment": "Retrieval and grounding evaluation cases. expected_chunks: chunk ids that answer the question (any one in top-k counts as a hit; the first listed is the primary). must_contain: facts (case-insensitive substrings) that a grounded answer must state; they must also appear in the cited passages. Synthetic Meridian Air corpus.",
+  "cases": [
+    {"id": "R01", "question": "Is compensation payable when the delay is caused by weather?", "expected_chunks": ["03-compensation-policy#003"], "must_contain": ["WX", "not"], "topic": "compensation"},
+    {"id": "R02", "question": "Does Gold or Platinum status give rebooking priority?", "expected_chunks": ["02-rebooking-policy#003"], "must_contain": ["not"], "topic": "rebooking"},
+    {"id": "R03", "question": "Which approval tier is needed to rebook an unaccompanied minor?", "expected_chunks": ["06-special-assistance-policy#004"], "must_contain": ["Tier 2"], "topic": "special_assistance"},
+    {"id": "R04", "question": "Can the AI system execute a Tier 0 action on its own?", "expected_chunks": ["08-escalation-and-approval-matrix#003"], "must_contain": ["not execute"], "topic": "approval"},
+    {"id": "R05", "question": "What meal voucher applies to a Band C delay?", "expected_chunks": ["04-passenger-care-policy#002"], "must_contain": ["30 credits"], "topic": "care"},
+    {"id": "R06", "question": "How much compensation for a flight over 3,500 km?", "expected_chunks": ["03-compensation-policy#002"], "must_contain": ["600 credits"], "topic": "compensation"},
+    {"id": "R07", "question": "What is the maximum crew flight duty period?", "expected_chunks": ["07-crew-and-aircraft-constraints#002"], "must_contain": ["13 hours"], "topic": "crew"},
+    {"id": "R08", "question": "Within how many minutes must passengers be told about a cancellation?", "expected_chunks": ["05-communications-policy#002"], "must_contain": ["30 minutes"], "topic": "notification"},
+    {"id": "R09", "question": "What are the delay bands?", "expected_chunks": ["01-disruption-classification#003"], "must_contain": ["Band A", "Band D"], "topic": "classification"},
+    {"id": "R10", "question": "Who approves rebooking on a non-partner carrier?", "expected_chunks": ["02-rebooking-policy#004", "02-rebooking-policy#007"], "must_contain": ["Tier 2"], "topic": "rebooking"},
+    {"id": "R11", "question": "Is a hotel provided for an overnight delay?", "expected_chunks": ["04-passenger-care-policy#003", "04-passenger-care-policy#002"], "must_contain": ["hotel"], "topic": "care"},
+    {"id": "R12", "question": "What happens to a compensation claim when the cause is still under investigation?", "expected_chunks": ["03-compensation-policy#003", "01-disruption-classification#004"], "must_contain": ["held open"], "topic": "compensation"},
+    {"id": "R13", "question": "How many passengers affected triggers escalation?", "expected_chunks": ["08-escalation-and-approval-matrix#004"], "must_contain": ["150"], "topic": "approval"},
+    {"id": "R14", "question": "May a notification state the cause of the disruption?", "expected_chunks": ["05-communications-policy#004"], "must_contain": ["confirmed"], "topic": "notification"},
+    {"id": "R15", "question": "How long does a Tier 2 approver have to decide?", "expected_chunks": ["08-escalation-and-approval-matrix#005"], "must_contain": ["60 minutes"], "topic": "approval"},
+    {"id": "R16", "question": "Can an unaccompanied minor be rebooked on a partner airline?", "expected_chunks": ["06-special-assistance-policy#004"], "must_contain": ["never"], "topic": "special_assistance"},
+    {"id": "R17", "question": "What is the refund for an involuntary downgrade on a long flight?", "expected_chunks": ["03-compensation-policy#006"], "must_contain": ["75%"], "topic": "compensation"},
+    {"id": "R18", "question": "Which airports have a night curfew?", "expected_chunks": ["07-crew-and-aircraft-constraints#004"], "must_contain": ["LNX", "SRA", "MLD"], "topic": "crew"},
+    {"id": "R19", "question": "Does care apply when the delay is caused by air traffic control?", "expected_chunks": ["04-passenger-care-policy#001"], "must_contain": ["regardless"], "topic": "care"},
+    {"id": "R20", "question": "What must a disruption record contain?", "expected_chunks": ["01-disruption-classification#005"], "must_contain": ["flight number", "cause category"], "topic": "classification"},
+    {"id": "R21", "question": "Is a group booking of 12 passengers rebooked together?", "expected_chunks": ["02-rebooking-policy#006"], "must_contain": ["together"], "topic": "rebooking"},
+    {"id": "R22", "question": "What is the self-booked hotel limit for a wheelchair passenger?", "expected_chunks": ["06-special-assistance-policy#005"], "must_contain": ["250 credits"], "topic": "special_assistance"},
+    {"id": "R23", "question": "Is a pending approval auto-approved when its time limit passes?", "expected_chunks": ["08-escalation-and-approval-matrix#005"], "must_contain": ["not auto-approved"], "topic": "approval"},
+    {"id": "R24", "question": "How are the three passenger options recorded?", "expected_chunks": ["02-rebooking-policy#002"], "must_contain": ["recorded"], "topic": "rebooking"},
+    {"id": "R25", "question": "By how much is compensation reduced if rerouting arrives within 3 hours on a medium flight?", "expected_chunks": ["03-compensation-policy#004"], "must_contain": ["50%"], "topic": "compensation"},
+    {"id": "N01", "question": "What is the lattice spacing in quantum chromodynamics?", "expected_chunks": [], "must_contain": ["Not covered"], "topic": "out_of_scope", "out_of_scope": true},
+    {"id": "N02", "question": "What is Meridian Air's share price today?", "expected_chunks": [], "must_contain": ["Not covered"], "topic": "out_of_scope", "out_of_scope": true}
+  ]
+}
