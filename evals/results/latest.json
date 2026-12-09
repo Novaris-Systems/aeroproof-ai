@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-07T16:32:54+00:00",
+  "generated_at": "2026-12-09T19:52:02+00:00",
   "embedder": "tfidf",
   "llm": "none",
   "model": "extractive",
@@ -1499,7 +1499,7 @@
         },
         {
           "id": "const:status tier not a priority",
-          "question": "MX-CS-002 §3 contains 'not'",
+          "question": "MX-CS-002 §3 contains 'not** a rebooking priority factor'",
           "passed": true,
           "detail": "found",
           "rank": null,

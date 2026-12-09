@@ -1,6 +1,6 @@
 # AeroProof AI — Evaluation Results
 
-Generated: 2026-12-07T16:32:54+00:00 · embedder: `tfidf` · LLM: `none` (extractive) · regenerate with `python -m aeroproof eval`
+Generated: 2026-12-09T19:52:02+00:00 · embedder: `tfidf` · LLM: `none` (extractive) · regenerate with `python -m aeroproof eval`
 
 Synthetic Meridian Air corpus (9 documents, ~61 chunks). Public prototype, not a client delivery.
 

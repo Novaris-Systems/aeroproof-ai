@@ -116,7 +116,6 @@ def eval_retrieval(settings: Settings, cases: list[dict]) -> SuiteResult:
                                       rank=rank, hit1=rank == 1, hit3=bool(rank and rank <= 3), hit5=bool(rank and rank <= 5)))
     finally:
         r.close()
-    scored = [x for x in results if x.rank is not None or not any(c.get("out_of_scope") for c in cases if c["id"] == x.id)]
     in_scope = [x for x in results if x.id.startswith("R")]
     n = len(in_scope) or 1
     metrics = {
@@ -192,7 +191,7 @@ CONSTANT_CHECKS = [
     ("tier 2 decision 60 min", "MX-GV-001", "5", "60 minutes"),
     ("tier 3 decision 2 h", "MX-GV-001", "5", "2 hours"),
     ("UMNR tier 2", "MX-CS-006", "4", "Tier 2"),
-    ("status tier not a priority", "MX-CS-002", "3", "not"),
+    ("status tier not a priority", "MX-CS-002", "3", "not** a rebooking priority factor"),
     ("non-partner carrier tier 2", "MX-CS-002", "4", "Tier 2"),
     ("within control TECH/CREW/OPS", "MX-OP-001", "4", "TECH"),
 ]
