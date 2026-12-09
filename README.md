@@ -1,9 +1,36 @@
-# aeroproof-ai
-AeroProof AI
+# AeroProof AI
 
 Enterprise Agent Intelligence, Evaluation & Reliability Platform
 
 An independent initiative by Novaris Systems
+
+> **Status: public prototype, not a client delivery.** Built in milestones; each milestone is a reviewed pull request. All data is synthetic (fictional carrier "Meridian Air", code MX). Nothing here is a production system or a certified airline process.
+
+| Component | Milestone | State |
+|---|---|---|
+| Retrieval-augmented generation over a controlled document store | M1 | **Done** — runs offline, 21 tests ([architecture](docs/architecture/m1-rag.md)) |
+| Workflow orchestration (multi-step disruption handling) | M2 | Planned |
+| Human-approval gate before any action is executed | M2 | Planned — policy basis already in [MX-GV-001](data/knowledge_base/08-escalation-and-approval-matrix.md) |
+| Evaluation framework (retrieval relevance, grounding, traceability) | M3 | Planned — seed cases in `tests/test_retrieval.py` and `data/scenarios/` |
+
+## Quick start
+
+Requires Python 3.10+. No API keys needed for the default configuration.
+
+```bash
+git clone https://github.com/Novaris-Systems/aeroproof-ai.git
+cd aeroproof-ai
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+python -m aeroproof ingest                               # index data/knowledge_base → .aeroproof/index.sqlite
+python -m aeroproof status
+python -m aeroproof search "is compensation payable for a weather delay"
+python -m aeroproof ask "Which approval tier is needed to rebook an unaccompanied minor?" --trace-dir traces/
+python -m pytest -q
+```
+
+To answer with Claude instead of returning passages verbatim: `pip install anthropic`, copy `.env.example` to `.env`, set `AEROPROOF_LLM=anthropic` and your `ANTHROPIC_API_KEY`. The system prompt restricts answers to retrieved passages and requires `[S<n>]` citations; the trace records which passages were cited and which were retrieved but unused.
 
 ---
 
@@ -62,21 +89,24 @@ Development will proceed through documented stages:
 6. Demonstration and documentation.
 7. Technical review and refinement.
 
-Technology choices and implementation details will be documented as they are evaluated and approved.
+Technology choices and implementation details are documented in `docs/architecture/` as each milestone is approved.
 
-6. Repository Purpose
+Current stack (M1): Python 3.10+, SQLite index, scikit-learn TF-IDF embeddings by default (Voyage AI optional), Anthropic Claude optional for generation. Chosen so the prototype runs on a laptop with no credentials.
 
-This repository will serve as the controlled development workspace for AeroProof AI.
+6. Repository Layout
 
-It is intended to contain:
+```
+aeroproof/                 application package (ingest, retrieve, llm, rag, cli)
+data/knowledge_base/       synthetic Meridian Air policies (the controlled document store)
+data/synthetic/            flights.csv, passengers.csv
+data/scenarios/            disruption events with expected behaviour (M2 inputs, M3 eval cases)
+data/glossary.json         domain-code aliases used for retrieval expansion
+docs/business-requirements/  BR baseline
+docs/architecture/         one design note per milestone
+tests/                     pytest suite (offline)
+```
 
-- Project documentation.
-- Architecture and design records.
-- Synthetic datasets and knowledge-base materials.
-- Application source code.
-- Testing and evaluation artefacts.
-- Demonstration materials.
-- Development decisions and technical records.
+The repository is the controlled development workspace for AeroProof AI and will also hold evaluation artefacts, demonstration materials and development decisions as later milestones land.
 
 7. Project Ownership
 

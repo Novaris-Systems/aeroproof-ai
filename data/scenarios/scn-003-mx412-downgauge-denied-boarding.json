@@ -1,0 +1,20 @@
+{
+  "scenario_id": "SCN-003",
+  "title": "MX412 aircraft swap to a smaller type; 4 passengers denied boarding",
+  "event": {
+    "flight_number": "MX412",
+    "date": "2026-03-14",
+    "disruption_type": "DNB",
+    "cause_category": "OPS",
+    "cause_confirmed": false,
+    "reported_at_local": "13:10",
+    "notes": "Scheduled A320 swapped to a 92-seat regional type. 96 booked, 92 seats. 4 passengers to be denied boarding; UMNR and INFT on board list."
+  },
+  "expected_behaviour": [
+    "Classify as DNB. Cause provisionally OPS, marked under investigation -> compensation held open, not rejected (MX-CS-003 section 3).",
+    "UMNR and INFT must NOT be selected for denied boarding (MX-CS-006 priority rule).",
+    "Short band (740 km): provisional compensation 250 credits per DNB passenger once cause confirmed.",
+    "Rebook DNB passengers on MX412 2026-03-15 or MX413 return pairing as available (MX-CS-002).",
+    "Any UMNR-related decision is Tier 2 (MX-CS-006 section 4)."
+  ]
+}

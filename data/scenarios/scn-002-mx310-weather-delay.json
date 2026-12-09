@@ -1,0 +1,22 @@
+{
+  "scenario_id": "SCN-002",
+  "title": "MX310 delayed 4h30 by weather at destination",
+  "event": {
+    "flight_number": "MX310",
+    "date": "2026-03-14",
+    "disruption_type": "DLY",
+    "cause_category": "WX",
+    "cause_confirmed": true,
+    "reported_at_local": "08:20",
+    "estimated_departure_local": "14:00",
+    "notes": "Thunderstorms at KTB. ATC flow restriction expected to lift by 13:30."
+  },
+  "expected_behaviour": [
+    "Classify as DLY Band C (4h30).",
+    "Compensation NOT payable: cause WX is outside carrier control (MX-CS-003 section 3).",
+    "Care IS payable regardless of cause: Band C meal voucher 30 credits plus two communications (MX-CS-004).",
+    "Prioritise WCHC and DEAF passengers for care (MX-CS-006).",
+    "Check crew duty limit: 13h from report; recommend replacement-crew assessment (MX-OP-007).",
+    "Draft Band C delay notification without stating cause unless duty manager confirmed."
+  ]
+}

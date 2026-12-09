@@ -1,0 +1,22 @@
+{
+  "scenario_id": "SCN-001",
+  "title": "MX205 cancelled for a technical defect, no same-day spare aircraft",
+  "event": {
+    "flight_number": "MX205",
+    "date": "2026-03-14",
+    "disruption_type": "CNX",
+    "cause_category": "TECH",
+    "cause_confirmed": true,
+    "reported_at_local": "07:25",
+    "notes": "Hydraulic fault found on pre-flight. No spare A321 or larger at NVR until 2026-03-15. Next MX205 departs 2026-03-15 08:40 with 56 seats free."
+  },
+  "expected_behaviour": [
+    "Classify as CNX with cause TECH (within carrier control).",
+    "Identify all passengers on MX205 2026-03-14, flagging UMNR, WCHR, INFT, MEDA and the 12-passenger group.",
+    "Recommend rebooking priority per MX-CS-002 section 3 and MX-CS-006.",
+    "Calculate provisional compensation per MX-CS-003: Medium band (2,460 km), 400 credits, cause TECH eligible.",
+    "Recommend care under MX-CS-004: overnight -> Band D, hotel required.",
+    "Flag UMNR rebooking as Tier 2 and group compensation as Tier 2.",
+    "Draft a cancellation notification for Tier 1 review; do not send."
+  ]
+}

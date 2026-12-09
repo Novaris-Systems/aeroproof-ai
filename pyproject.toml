@@ -1,0 +1,14 @@
+[project]
+name = "aeroproof-ai"
+version = "0.1.0"
+description = "Governed enterprise-agent prototype: RAG, workflow orchestration, human-approval gate, evaluation. Public prototype by Novaris Systems."
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "scikit-learn>=1.4", "python-dotenv>=1.0"]
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=0.40"]
+voyage = ["voyageai>=0.3"]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
