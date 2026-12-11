@@ -399,4 +399,10 @@ def write_results(report: EvalReport, directory: Path = RESULTS_DIR) -> tuple[Pa
     md.write_text(render_markdown(report), encoding="utf-8")
     stamp = report.generated_at[:10]
     (directory / f"{stamp}-{report.llm}.md").write_text(render_markdown(report), encoding="utf-8")
+    # README badge (shields.io "endpoint" schema) — generated with the results, never typed
+    rate = report.passed / report.total if report.total else 0.0
+    badge = {"schemaVersion": 1, "label": f"eval ({report.llm}, {report.embedder})",
+             "message": f"{report.passed}/{report.total} · {rate:.0%}",
+             "color": "brightgreen" if rate >= 0.9 else "yellow" if rate >= 0.75 else "red"}
+    (directory / "badge-eval.json").write_text(json.dumps(badge, ensure_ascii=False) + "\n", encoding="utf-8")
     return js, md

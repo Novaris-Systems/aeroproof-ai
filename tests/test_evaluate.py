@@ -110,3 +110,6 @@ def test_run_all_and_write(settings, tmp_path):
     js, mdp = write_results(rep, tmp_path / "out")
     assert js.exists() and mdp.exists()
     assert len(list((tmp_path / "out").glob("*.md"))) == 2  # latest + dated
+    import json
+    badge = json.loads((tmp_path / "out" / "badge-eval.json").read_text(encoding="utf-8"))
+    assert badge["schemaVersion"] == 1 and badge["message"].startswith(f"{rep.passed}/{rep.total}")

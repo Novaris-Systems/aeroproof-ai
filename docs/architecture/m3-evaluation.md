@@ -57,4 +57,4 @@ What separates this prototype from something an enterprise could run. Each item 
 
 ## Next
 
-**M4 — public-facing polish:** README badges (CI, tests, eval pass rate), architecture diagram, demo GIF of `run → approve → audit`, and a `CONTRIBUTING.md`. Then the Anthropic-path verification run on the owner's machine, committed as its own results file.
+**M4 — public-facing polish** (done, see [m4-public-polish.md](m4-public-polish.md)): README badges (CI, eval pass rate), architecture diagram, demo GIF of `run → approve → audit`, and a `CONTRIBUTING.md`. **M5:** the Anthropic-path verification run on the owner's machine, committed as its own results file.
