@@ -60,7 +60,7 @@ The rules file and the markdown must agree. That is a known duplication, chosen 
 ## Known limitations
 
 - Passenger CSV is a 24-row extract; counts use `booked` from `flights.csv` for escalation and the extract for per-passenger actions, and the run says so.
-- Overdue flagging (`MX-GV-001 §5`) compares wall-clock time with proposal time; there is no clock injection yet, so it is exercised only lightly in tests.
+- Overdue flagging (`MX-GV-001 §5`) compares a clock with the proposal time. The clock is injectable (`PendingAction.overdue(at=...)`) and the tier windows are pinned in `test_overdue_uses_the_tier_decision_window_with_injected_clock`. A replay bug that left `proposed_at` empty after a restart (so nothing could ever be overdue from the CLI) was found by that test and fixed in Dec 2026 (see M5 note). The CLI still reads the wall clock; there is no scheduler that checks for overdue actions unattended.
 - Group compensation (MX-CS-003 §7) is one action per group PNR. Affected passengers are partitioned into individual and group members **once, before the eligibility decision**, so the two kinds of action never overlap and the split does not depend on the outcome (double count found and fixed in review, 10 Dec 2026; partition moved up front 11 Dec 2026). The individual action lists `passenger_ids` and `group_members_excluded`. If every affected passenger is a group member, no individual action is proposed and the log records `compensation_individual_skipped` with the group PNRs, so a replay of the log explains the absence on its own (MX-GV-001 §6).
 - The LLM is not used in M2. It can draft better notifications later; the rules deliberately do not depend on it.
 

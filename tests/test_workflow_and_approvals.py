@@ -168,6 +168,31 @@ def test_approval_gate_rules(settings, log):
     assert events[-2:] == ["action_approved", "action_rejected"]
 
 
+def test_overdue_uses_the_tier_decision_window_with_injected_clock(settings, log):
+    """MX-GV-001 §5: Tier 1 = 30 min, Tier 2 = 60 min, Tier 3 = 2 h; Tier 0 has no window.
+    The clock is injected through ``overdue(at=...)`` so the check is deterministic."""
+    from datetime import datetime, timedelta
+
+    res = _run("scn-001-mx205-tech-cancellation.json", settings, log)
+    gate = ApprovalGate(log)
+    by_tier = {a.required_tier: a for a in res.actions}
+    assert {1, 2, 3} <= set(by_tier)
+    for tier, minutes in ((1, 30), (2, 60), (3, 120)):
+        a = by_tier[tier]
+        t0 = datetime.fromisoformat(a.proposed_at)
+        assert not a.overdue(at=t0 + timedelta(minutes=minutes))        # at the limit: not yet
+        assert a.overdue(at=t0 + timedelta(minutes=minutes, seconds=1))  # one second past: overdue
+    # a decided action is never overdue, however late the clock
+    done = gate.decide(by_tier[3].action_id, "approved", "Exec", 3, "ok")
+    assert not done.overdue(at=datetime.fromisoformat(done.proposed_at) + timedelta(days=3))
+    # replayed state carries proposed_at (the proposal record's ts), so the
+    # overdue check survives a restart — regression: it used to replay as ''
+    replayed = ApprovalGate(AuditLog(log.path)).get(by_tier[1].action_id)
+    assert replayed.proposed_at == by_tier[1].proposed_at
+    assert replayed.overdue(at=datetime.fromisoformat(replayed.proposed_at) + timedelta(hours=1))
+    assert not replayed.overdue(at=datetime.fromisoformat(replayed.proposed_at) + timedelta(minutes=5))
+
+
 def test_cli_roundtrip(settings, log, monkeypatch, capsys):
     from aeroproof import cli
 
