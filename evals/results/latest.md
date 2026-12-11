@@ -1,6 +1,6 @@
 # AeroProof AI — Evaluation Results
 
-Generated: 2026-12-09T19:52:02+00:00 · embedder: `tfidf` · LLM: `none` (extractive) · regenerate with `python -m aeroproof eval`
+Generated: 2026-12-11T20:00:28+00:00 · embedder: `tfidf` · LLM: `none` (extractive) · regenerate with `python -m aeroproof eval`
 
 Synthetic Meridian Air corpus (9 documents, ~61 chunks). Public prototype, not a client delivery.
 
@@ -8,8 +8,9 @@ Synthetic Meridian Air corpus (9 documents, ~61 chunks). Public prototype, not a
 |---|---|---|---|---|
 | retrieval | 27 | 26 | 96% | hit@1=0.8, hit@3=1.0, hit@5=1.0, mrr=0.8933, out_of_scope_rejected=1/2 |
 | grounding | 27 | 26 | 96% | fact_recall=1.0, fact_grounding=1.0, citation_validity=1.0, citation_coverage_mean=1.0 |
-| policy_consistency | 50 | 50 | 100% | clauses_cited_in_code=28, constants_checked=18 |
+| policy_consistency | 51 | 51 | 100% | clauses_cited_in_code=29, constants_checked=18 |
 | workflow | 3 | 3 | 100% | scenarios=3 |
+| **total** | **108** | **106** | **98%** | a case that fails in two suites is counted once per suite |
 
 ## Metric definitions
 
@@ -32,7 +33,7 @@ Synthetic Meridian Air corpus (9 documents, ~61 chunks). Public prototype, not a
 |---|---|
 | N02 | answered with 5 passages |
 
-## policy_consistency — 50/50
+## policy_consistency — 51/51
 
 All cases passed.
 

@@ -67,6 +67,30 @@ def test_consistency_detects_drift(settings, tmp_path):
     assert "const:compensation Medium 400" in failed
 
 
+def test_constant_check_ignores_markdown_markup(settings, tmp_path):
+    """A constant check matches the policy sentence, not its bold/italic markers
+    (review fix: a needle once matched the bare word 'not')."""
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    for p in (REPO_ROOT / "data" / "knowledge_base").glob("*.md"):
+        text = p.read_text(encoding="utf-8")
+        if "**Document ID:** MX-CS-002" in text:
+            assert "**not** a rebooking priority factor" in text
+            text = text.replace("**not** a rebooking priority factor", "_not_ a rebooking priority factor")
+        (kb / p.name).write_text(text, encoding="utf-8")
+    s = eval_consistency(Settings(**{**settings.__dict__, "knowledge_base_dir": kb}))
+    assert all(c["passed"] for c in s.cases if c["id"] == "const:status tier not a priority")
+    assert not any(needle.count("*") for *_, needle in CONSTANT_CHECKS)
+
+
+def test_report_total_row(settings, tmp_path):
+    rep = run_all(settings, tmp_log=tmp_path / "a.jsonl")
+    d = rep.to_dict()
+    assert d["total_cases"] == sum(s.total for s in rep.suites)
+    assert d["total_passed"] == sum(s.passed for s in rep.suites)
+    assert f"| **total** | **{d['total_cases']}** | **{d['total_passed']}** |" in render_markdown(rep)
+
+
 def test_retrieval_suite_metrics(settings):
     s = eval_retrieval(settings, _load_cases())
     assert s.metrics["hit@5"] >= 0.95

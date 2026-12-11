@@ -246,27 +246,35 @@ def run_scenario(
     # -- compensation
     if flight:
         arrival_delay = delay_min  # prototype assumption: arrival delay ≈ departure delay
-        group_any = bool(groups)
         comp = rules.assess_compensation(ev.disruption_type, ev.cause_category, ev.cause_confirmed,
                                          flight.distance_km, arrival_delay, group_booking=False)
-        comp_pax = pax_for_rebooking if ev.disruption_type == "DNB" else pax
-        if comp.status == "eligible" and group_any:
-            # MX-CS-003 §7: a group booking is compensated in one action, so its
-            # members are excluded from the per-passenger action (no double count).
-            comp_pax = [p for p in comp_pax if not p.is_group]
-        affected = len(comp_pax)
+        # MX-CS-003 §7: a group booking is compensated in one action per group PNR.
+        # Partition the affected passengers ONCE, before any eligibility decision,
+        # so the individual action and the group actions never overlap and the
+        # split does not depend on the compensation outcome (review fix, Dec 2026).
+        affected_pax = pax_for_rebooking if ev.disruption_type == "DNB" else pax
+        individual_pax = [p for p in affected_pax if not p.is_group]
+        group_pnrs_affected = {p.pnr: p.group_size for p in affected_pax if p.is_group}
+        affected = len(individual_pax)
         if comp.status == "eligible":
             if affected:
                 propose("compensation",
                         f"Provisional compensation {comp.credits_per_passenger} credits × {affected} passenger(s) ({comp.distance_band})",
                         comp.tier, comp.clauses, comp.reason, "compensation",
                         {"credits_per_passenger": comp.credits_per_passenger, "passengers": affected,
-                         "passenger_ids": [p.passenger_id for p in comp_pax],
+                         "passenger_ids": [p.passenger_id for p in individual_pax],
+                         "group_members_excluded": [p.passenger_id for p in affected_pax if p.is_group],
                          "travel_credit_uplift_pct": 20, "arrival_delay_assumed_equal_to_departure": ev.disruption_type == "DLY"})
-            if group_any:
+            else:
+                # Explicit, replayable reason for the absent per-passenger action
+                # (MX-GV-001 §6: the log must explain the run on its own).
+                log.append("compensation_individual_skipped", run_id=run_id,
+                           reason="all affected passengers are group members; compensated in the group action(s) (MX-CS-003 §7)",
+                           group_pnrs=group_pnrs_affected, clauses=list(comp.clauses))
+            if group_pnrs_affected:
                 gc = rules.assess_compensation(ev.disruption_type, ev.cause_category, ev.cause_confirmed,
                                                flight.distance_km, arrival_delay, group_booking=True)
-                for pnr, size in groups.items():
+                for pnr, size in group_pnrs_affected.items():
                     propose("compensation", f"Group {pnr} compensation in one action ({size} pax × {gc.credits_per_passenger})",
                             gc.tier, gc.clauses, gc.reason, "compensation", {"pnr": pnr, "group_size": size})
         elif comp.status == "held_open":

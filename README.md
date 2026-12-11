@@ -11,7 +11,7 @@ An independent initiative by Novaris Systems
 | Retrieval-augmented generation over a controlled document store | M1 | **Done** — runs offline ([architecture](docs/architecture/m1-rag.md)) |
 | Workflow orchestration (multi-step disruption handling) | M2 | **Done** — 8-step run over scenario files ([architecture](docs/architecture/m2-workflow-approval.md)) |
 | Human-approval gate before any action is executed | M2 | **Done** — pending → approved/rejected by a human with the required tier; append-only JSONL audit log per [MX-GV-001](data/knowledge_base/08-escalation-and-approval-matrix.md). Nothing is ever executed. |
-| Evaluation framework (retrieval relevance, grounding, traceability) | M3 | **Done** — 4 suites, 107 cases, runs in CI; [latest results](evals/results/latest.md) · [architecture](docs/architecture/m3-evaluation.md) |
+| Evaluation framework (retrieval relevance, grounding, traceability) | M3 | **Done** — 4 suites, 108 cases, 106 pass, runs in CI; [latest results](evals/results/latest.md) · [architecture](docs/architecture/m3-evaluation.md) |
 
 Latest offline evaluation (TF-IDF embeddings, extractive baseline, no API keys — see `evals/results/latest.md` for the generation timestamp and the one known failure):
 
@@ -19,8 +19,9 @@ Latest offline evaluation (TF-IDF embeddings, extractive baseline, no API keys �
 |---|---|---|
 | retrieval | 26/27 | hit@1 0.80 · hit@3 1.00 · hit@5 1.00 · MRR 0.89 |
 | grounding | 26/27 | fact recall 1.00 · fact grounding 1.00 · citation validity 1.00 |
-| policy consistency | 50/50 | 28 clauses + 18 constants cross-checked between code and policy text |
+| policy consistency | 51/51 | 29 clauses + 18 constants cross-checked between code and policy text |
 | workflow | 3/3 | all scenario assertions and invariants hold |
+| **total** | **106/108** | the one failing question is counted once per suite it fails in |
 
 The known failure (an out-of-scope question that mentions the airline's name is not rejected by the lexical baseline) is documented in the M3 note and left in the results deliberately. What still separates this prototype from production is listed in [the production-readiness gap list](docs/architecture/m3-evaluation.md#production-readiness-gap-list).
 

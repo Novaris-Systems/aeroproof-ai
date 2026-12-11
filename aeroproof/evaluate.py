@@ -86,10 +86,23 @@ class EvalReport:
     model: str
     suites: list[SuiteResult]
 
+    @property
+    def total(self) -> int:
+        return sum(s.total for s in self.suites)
+
+    @property
+    def passed(self) -> int:
+        return sum(s.passed for s in self.suites)
+
     def to_dict(self) -> dict:
         d = asdict(self)
         for s in d["suites"]:
             s["pass_rate"] = round(s["passed"] / s["total"], 4) if s["total"] else 0.0
+        # one unambiguous headline figure: a case failing in two suites counts twice,
+        # because the suites measure different things (retrieval vs grounding)
+        d["total_cases"] = self.total
+        d["total_passed"] = self.passed
+        d["pass_rate"] = round(self.passed / self.total, 4) if self.total else 0.0
         return d
 
 
@@ -191,10 +204,19 @@ CONSTANT_CHECKS = [
     ("tier 2 decision 60 min", "MX-GV-001", "5", "60 minutes"),
     ("tier 3 decision 2 h", "MX-GV-001", "5", "2 hours"),
     ("UMNR tier 2", "MX-CS-006", "4", "Tier 2"),
-    ("status tier not a priority", "MX-CS-002", "3", "not** a rebooking priority factor"),
+    ("status tier not a priority", "MX-CS-002", "3", "not a rebooking priority factor"),
     ("non-partner carrier tier 2", "MX-CS-002", "4", "Tier 2"),
     ("within control TECH/CREW/OPS", "MX-OP-001", "4", "TECH"),
 ]
+
+
+_MD_MARKUP = re.compile(r"[*_`]+")
+
+
+def _plain(text: str) -> str:
+    """Strip markdown emphasis/code markers and collapse whitespace so a
+    constant check matches the policy *sentence*, not its formatting."""
+    return re.sub(r"\s+", " ", _MD_MARKUP.sub("", text)).strip().lower()
 
 
 def _index_kb(kb_dir: Path) -> dict[str, dict[str, str]]:
@@ -231,7 +253,7 @@ def eval_consistency(settings: Settings) -> SuiteResult:
                                   "found" if ok else ("document missing" if doc not in kb else f"section {top} missing")))
     for name, doc, sec, needle in CONSTANT_CHECKS:
         body = kb.get(doc, {}).get(sec, "")
-        ok = needle.lower() in body.lower()
+        ok = _plain(needle) in _plain(body)
         results.append(CaseResult(f"const:{name}", f"{doc} §{sec} contains '{needle}'", ok, "found" if ok else "NOT FOUND — rules and policy text disagree"))
     # tier approver roles in code match MX-GV-001 §2
     body = kb.get("MX-GV-001", {}).get("2", "").lower()
@@ -346,6 +368,9 @@ def render_markdown(report: EvalReport) -> str:
     for s in report.suites:
         m = ", ".join(f"{k}={v}" for k, v in s.metrics.items())
         lines.append(f"| {s.name} | {s.total} | {s.passed} | {s.pass_rate:.0%} | {m} |")
+    rate = report.passed / report.total if report.total else 0.0
+    lines.append(f"| **total** | **{report.total}** | **{report.passed}** | **{rate:.0%}** | "
+                 "a case that fails in two suites is counted once per suite |")
     lines += ["", "## Metric definitions", "",
               "- **hit@k** — an expected chunk is within the top-k retrieved passages. **mrr** — mean reciprocal rank of the first expected chunk.",
               "- **out_of_scope_rejected** — questions outside the corpus return no passage above `AEROPROOF_MIN_SCORE` and the answer is \"Not covered\".",
