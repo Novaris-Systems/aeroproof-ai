@@ -10,19 +10,22 @@ The public claim is "an evaluation framework scoring retrieval relevance, ground
 |---|---|---|---|
 | **retrieval** | Does the right clause come back, and how high? | 25 in-scope + 2 out-of-scope | `evals/retrieval_cases.json` |
 | **grounding** | Does the answer state the required facts, cite valid passages, and are those facts actually in the cited passage? | same 27 | same file, via the full `ask` pipeline |
-| **policy_consistency** | Does every clause cited in code exist in the knowledge base, and do the numbers the rules encode appear in the clause they cite? | 28 clauses + 18 constants + 4 roles | regex over `policy_rules.py` / `workflow.py` vs the markdown |
+| **policy_consistency** | Does every clause cited in code exist in the knowledge base, and do the numbers the rules encode appear in the clause they cite? | 29 clauses + 18 constants + 4 roles | regex over `policy_rules.py` / `workflow.py` vs the markdown; markdown emphasis/code markers are stripped from both sides before a constant is matched, so a needle is the policy sentence and never its formatting |
 | **workflow** | After a run, do the scenario's `assertions` hold, and are the invariants intact (all actions pending, every action has a basis and evidence)? | 3 scenarios | `data/scenarios/*.json` `assertions` block |
 
 Metrics: hit@1/3/5, MRR, out-of-scope rejection, fact recall, fact grounding, citation validity, citation coverage, and pass rates. Definitions are printed in every results file so a reader never has to find this page.
 
-## Results, first run (offline, TF-IDF, extractive)
+## Results (offline, TF-IDF, extractive)
 
 | Suite | Pass rate | Headline |
 |---|---|---|
 | retrieval | 26/27 | hit@1 0.80 · hit@3 1.00 · hit@5 1.00 · MRR 0.89 |
 | grounding | 26/27 | fact recall 1.00 · fact grounding 1.00 · citation validity 1.00 |
-| policy_consistency | 50/50 | no drift between policy text and rules |
+| policy_consistency | 51/51 | no drift between policy text and rules |
 | workflow | 3/3 | all assertions and invariants hold |
+| **total** | **106/108** | the results file carries this row so the headline figure is never re-added by hand (an earlier review quoted "104/107" for a 105/107 table) |
+
+The single failing question, N02, is counted once in retrieval and once in grounding because the two suites measure different things.
 
 **The one failure is real and is kept on purpose.** Case N02, *"What is Meridian Air's share price today?"*, retrieves passages with score 0.32 because every document mentions Meridian Air. A lexical embedder cannot separate on-domain vocabulary from an answerable question, so the extractive baseline cannot decline it. The intended mitigation is the LLM path's refusal rule ("Not covered by the available policy documents"), which has not yet been executed with a key. The harness reports it rather than hiding it; when the Anthropic path is verified, its results will be committed as a separate dated file (`evals/results/<date>-anthropic.md`) so the two are never conflated.
 
@@ -33,6 +36,7 @@ Metrics: hit@1/3/5, MRR, out-of-scope rejection, fact recall, fact grounding, ci
 3. **Consistency is enforced, not promised.** `test_consistency_detects_drift` edits a number in a copy of the compensation policy and asserts the suite fails. The duplication flagged in M2 now has a tripwire.
 4. **CI fails under 90 %.** `.github/workflows/ci.yml` runs tests and the harness on Python 3.10 and 3.12 and uploads the results as an artifact; any suite under 0.9 fails the build.
 5. **Results are committed.** `evals/results/latest.md` is in git so a reader sees numbers on the repo page, with the generation timestamp and backend configuration on line 3.
+6. **Constants stay as regex needles, not a shared table.** Considered after review: a YAML/JSON constants file read by both `policy_rules.py` and the knowledge base would remove the duplication, but the markdown is meant to be read by people and retrieved as prose, and a generated policy document is no longer the thing a reviewer edits. The needle approach keeps the prose canonical and the check cheap; the markup-stripping in `_plain()` removes the fragility that the review found.
 
 ## Production-readiness gap list
 

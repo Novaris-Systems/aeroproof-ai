@@ -18,6 +18,7 @@ scenario.json ──► run_scenario()
    3 passengers_identified         passengers.csv  (SSR flags, groups, onward connections)
    4 policies_retrieved            M1 retriever → evidence chunk ids per topic
      disruption_classified         MX-OP-001  (band, cause, within control?)
+     compensation_not_applicable | compensation_individual_skipped   (logged reasons, no action)
      escalation_assessed           MX-GV-001 §4 (>150 pax, UMNR, MEDA)
    5 options_evaluated             MX-OP-007 §5 (operate / swap / crew / cancel+rebook / cancel+refund)
    6 action_proposed × n  ───────► approval gate (status: pending)
@@ -60,7 +61,7 @@ The rules file and the markdown must agree. That is a known duplication, chosen 
 
 - Passenger CSV is a 24-row extract; counts use `booked` from `flights.csv` for escalation and the extract for per-passenger actions, and the run says so.
 - Overdue flagging (`MX-GV-001 §5`) compares wall-clock time with proposal time; there is no clock injection yet, so it is exercised only lightly in tests.
-- Group compensation (MX-CS-003 §7) is one action per group PNR; group members are excluded from the per-passenger compensation action so nobody is counted twice (found and fixed in review, 10 Dec 2026).
+- Group compensation (MX-CS-003 §7) is one action per group PNR. Affected passengers are partitioned into individual and group members **once, before the eligibility decision**, so the two kinds of action never overlap and the split does not depend on the outcome (double count found and fixed in review, 10 Dec 2026; partition moved up front 11 Dec 2026). The individual action lists `passenger_ids` and `group_members_excluded`. If every affected passenger is a group member, no individual action is proposed and the log records `compensation_individual_skipped` with the group PNRs, so a replay of the log explains the absence on its own (MX-GV-001 §6).
 - The LLM is not used in M2. It can draft better notifications later; the rules deliberately do not depend on it.
 
 ## Next

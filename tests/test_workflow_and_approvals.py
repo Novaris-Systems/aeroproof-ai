@@ -56,15 +56,7 @@ def test_scn001_cancellation_tech(settings, log):
     assert comp.required_tier == 2  # Tier 1 + escalation (212 pax, UMNR, MEDA)
     assert comp.escalated and "MX-GV-001 §4" in comp.policy_basis
 
-    # MX-CS-003 §7: group members are compensated once, in the group action,
-    # never also in the per-passenger action (regression: double count)
-    group = [a for a in _by_kind(res, "compensation") if "Group" in a.summary]
-    assert len(group) == 1 and group[0].details["group_size"] == 12
-    group_members = {p.passenger_id for p in res.passengers if p.is_group}
-    assert group_members and not group_members & set(comp.details["passenger_ids"])
-    assert comp.details["passengers"] == len(res.passengers) - len(group_members)
-
-    umnr =[a for a in _by_kind(res, "rebooking") if "UMNR" in a.summary]
+    umnr = [a for a in _by_kind(res, "rebooking") if "UMNR" in a.summary]
     assert len(umnr) == 1 and umnr[0].required_tier == 3 and "MX-CS-006 §4" in umnr[0].policy_basis
 
     care = _by_kind(res, "care")[0]
@@ -78,6 +70,39 @@ def test_scn001_cancellation_tech(settings, log):
     assert all(a.policy_basis and a.evidence_chunk_ids for a in res.actions)
     # all still pending — nothing executed
     assert all(a.status == "pending" for a in res.actions)
+
+
+def test_regression_group_members_compensated_once(settings, log):
+    """MX-CS-003 §7: group members are compensated in the group action, never
+    also in the per-passenger action (double count found in review, 10 Dec 2026)."""
+    res = _run("scn-001-mx205-tech-cancellation.json", settings, log)
+    comp = [a for a in _by_kind(res, "compensation") if "Group" not in a.summary][0]
+    group = [a for a in _by_kind(res, "compensation") if "Group" in a.summary]
+    assert len(group) == 1 and group[0].details["group_size"] == 12
+    group_members = {p.passenger_id for p in res.passengers if p.is_group}
+    assert group_members and not group_members & set(comp.details["passenger_ids"])
+    assert set(comp.details["group_members_excluded"]) == group_members
+    assert comp.details["passengers"] == len(res.passengers) - len(group_members)
+
+
+def _all_group(passengers, flight_number, date):
+    """Every passenger on the flight re-booked as members of one 12-pax group."""
+    from dataclasses import replace
+    return [replace(p, pnr="GRPALL", group_size=12) if (p.flight_number, p.date) == (flight_number, date) else p
+            for p in passengers]
+
+
+def test_regression_all_group_skips_individual_action_and_logs_why(settings, log):
+    """When every affected passenger is a group member there is no per-passenger
+    compensation action; the audit log must say so explicitly (MX-GV-001 §6)."""
+    sc = load_scenario(SCENARIO_DIR / "scn-001-mx205-tech-cancellation.json")
+    pax = _all_group(load_passengers(), sc.event.flight_number, sc.event.date)
+    res = run_scenario(sc, settings, log, passengers=pax)
+    comp = _by_kind(res, "compensation")
+    assert len(comp) == 1 and "Group GRPALL" in comp[0].summary and comp[0].details["group_size"] == 12
+    skipped = [r for r in log.for_run(res.run_id) if r["event"] == "compensation_individual_skipped"]
+    assert len(skipped) == 1 and skipped[0]["group_pnrs"] == {"GRPALL": 12}
+    assert "MX-CS-003 §7" in skipped[0]["reason"]
 
 
 def test_scn002_weather_delay_no_compensation_but_care(settings, log):

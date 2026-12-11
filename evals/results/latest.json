@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09T19:52:02+00:00",
+  "generated_at": "2026-12-11T20:00:28+00:00",
   "embedder": "tfidf",
   "llm": "none",
   "model": "extractive",
@@ -845,10 +845,10 @@
     },
     {
       "name": "policy_consistency",
-      "total": 50,
-      "passed": 50,
+      "total": 51,
+      "passed": 51,
       "metrics": {
-        "clauses_cited_in_code": 28,
+        "clauses_cited_in_code": 29,
         "constants_checked": 18
       },
       "cases": [
@@ -1183,6 +1183,21 @@
           "facts_total": 0
         },
         {
+          "id": "MX-GV-001 §6",
+          "question": "clause cited in code exists in knowledge base",
+          "passed": true,
+          "detail": "found",
+          "rank": null,
+          "hit1": false,
+          "hit3": false,
+          "hit5": false,
+          "citations_valid": true,
+          "citation_coverage": null,
+          "facts_in_answer": 0,
+          "facts_grounded": 0,
+          "facts_total": 0
+        },
+        {
           "id": "MX-OP-001 §3",
           "question": "clause cited in code exists in knowledge base",
           "passed": true,
@@ -1499,7 +1514,7 @@
         },
         {
           "id": "const:status tier not a priority",
-          "question": "MX-CS-002 §3 contains 'not** a rebooking priority factor'",
+          "question": "MX-CS-002 §3 contains 'not a rebooking priority factor'",
           "passed": true,
           "detail": "found",
           "rank": null,
@@ -1661,5 +1676,8 @@
       ],
       "pass_rate": 1.0
     }
-  ]
+  ],
+  "total_cases": 108,
+  "total_passed": 106,
+  "pass_rate": 0.9815
 }
