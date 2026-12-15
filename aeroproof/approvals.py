@@ -107,7 +107,7 @@ class ApprovalGate:
                       comment=comment, required_tier=action.required_tier)
         if credential is not None:
             ts = now_iso()
-            fields.update(identity="signed", approver_id=credential.approver_id)
+            fields.update(identity="signed", approver_id=credential.approver_id, key_id=credential.key_id)
             fields["signature"] = sign_decision({"event": f"action_{decision}", "ts": ts, **fields}, credential.secret)
             rec = self.log.append(f"action_{decision}", ts=ts, **fields)
         else:

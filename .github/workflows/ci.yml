@@ -31,6 +31,19 @@ jobs:
           name: eval-results-py${{ matrix.python-version }}
           path: evals/ci-results/
 
+  dependency-audit:
+    # M9: known-vulnerability scan of the pinned-minimum dependency set, including the
+    # optional API extras the container installs. Fails the build on any advisory.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt starlette uvicorn pip-audit
+      - name: pip-audit (installed environment)
+        run: pip-audit --strict --desc on
+
   docker-build:
     runs-on: ubuntu-latest
     needs: test-and-eval
@@ -62,7 +75,7 @@ jobs:
           # plain HTTP must redirect to HTTPS
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost/health); test "$code" = "301" -o "$code" = "308"
           # run a scenario, approve with the generated registry, execute, anchor, verify remotely
-          SECRET=$(docker compose exec -T api python -c "import json;print(json.load(open('/app/.aeroproof/approvers.json'))['ruba']['secret'])")
+          SECRET=$(docker compose exec -T api python -c "import json;print(json.load(open('/app/.aeroproof/approvers.json'))['ruba']['keys'][-1]['secret'])")
           RUN=$(curl -sk -X POST https://localhost/runs -H 'Content-Type: application/json' -d '{"scenario_id":"SCN-002"}')
           AID=$(echo "$RUN" | python3 -c "import json,sys;r=json.load(sys.stdin);print([a for a in r['actions'] if a['kind']=='care'][0]['action_id'])")
           test "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://localhost/actions/$AID/execute -H 'Content-Type: application/json' -d '{"operator":"ci"}')" = "409"

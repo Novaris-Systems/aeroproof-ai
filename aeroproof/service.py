@@ -69,6 +69,7 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
         if ":" not in token:
             raise IdentityError("credential must be <approver_id>:<secret>")
         aid, secret = token.split(":", 1)
+        registry.refresh()  # M9: a rotation/revocation made on the host takes effect without a restart
         if not registry.available:
             raise IdentityError("no approver registry on the server (python -m aeroproof approvers init)")
         return registry.authenticate(aid, secret)
