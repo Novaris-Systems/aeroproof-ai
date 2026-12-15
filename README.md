@@ -179,7 +179,7 @@ This project is an independent research and development initiative by Novaris Sy
 - No live passenger bookings, rebookings, or operational changes will be performed.
 - No safety-critical decisions or production-readiness claims are made.
 
-Organisation disclaimer: This initiative is not commissioned, endorsed, approved, sponsored, or contractually associated with Etihad Airways. The aviation scenario is illustrative and does not imply access to Etihad systems, personnel, operational information, or passenger data.
+Organisation disclaimer: This initiative is not commissioned, endorsed, approved, sponsored by, or contractually associated with any airline. The aviation scenario is illustrative and does not imply access to any airline's systems, personnel, operational information, or passenger data.
 
 5. Development Approach
 
