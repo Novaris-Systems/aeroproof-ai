@@ -265,6 +265,10 @@ def test_mock_gateway_verify(gateway):
     url, pw = gateway
     st, h = _basic(url, "duty@example.test", pw)
     assert st == 200 and h["X-Forwarded-Email"] == "duty@example.test" and h["X-Forwarded-User"] == "Duty Manager"
+    # Caddy forward_auth preserves the original query string on the sub-request
+    req = urllib.request.Request(url + "/verify?run_id=RUN-1&x=1", headers={"Authorization": "Basic " + base64.b64encode(f"duty@example.test:{pw}".encode()).decode()})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        assert r.status == 200
     st, h = _basic(url, "duty@example.test", "wrong")
     assert st == 401 and "Basic" in h["WWW-Authenticate"]
     st, _ = _basic(url, "nobody@example.test", pw)
