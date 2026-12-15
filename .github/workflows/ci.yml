@@ -105,26 +105,25 @@ jobs:
         run: docker compose --profile sso up -d --build --wait --wait-timeout 240
       - name: Identity comes from the gateway, not from the client
         run: |
-          set -e
-          # health is open; everything else needs the gateway
-          curl -sk https://localhost/health | grep -q '"gateway_identity":true'
-          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/whoami)" = "401"
+          set -ex
+          curl -sk https://localhost/health | tee health.json; grep -q '"gateway_identity":true' health.json
+          code=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/whoami); test "$code" = "401"
           # a client cannot forge identity headers through the proxy
-          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/whoami -H 'X-Forwarded-Email: ruba@example.test' -H 'X-Aeroproof-Proxy-Secret: ci-proxy-secret')" = "401"
+          code=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/whoami -H 'X-Forwarded-Email: ruba@example.test' -H 'X-Aeroproof-Proxy-Secret: ci-proxy-secret'); test "$code" = "401"
           # sign in at the gateway with the generated password for ruba
           PW=$(docker compose --profile sso logs auth-gateway --no-color | grep 'ruba@example.test' | tail -1 | awk '{print $NF}')
           test -n "$PW"
           curl -sk https://localhost/whoami -u "ruba@example.test:$PW" | tee who.json
-          grep -q '"identity":"sso"' who.json && grep -q '"tier":3' who.json
-          # wrong password → 401 from the gateway
-          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/whoami -u 'ruba@example.test:wrong')" = "401"
-          # full flow: run → approve as the gateway identity → execute → verify; the decision is recorded as sso
-          RUN=$(curl -sk -u "ruba@example.test:$PW" -X POST https://localhost/runs -H 'Content-Type: application/json' -d '{"scenario_id":"SCN-002"}')
-          AID=$(echo "$RUN" | python3 -c "import json,sys;r=json.load(sys.stdin);print([a for a in r['actions'] if a['kind']=='care'][0]['action_id'])")
-          curl -sk -u "ruba@example.test:$PW" -X POST https://localhost/actions/$AID/approve -H 'Content-Type: application/json' -d '{"comment":"sso ci"}' | grep -q '"status":"approved"'
-          test "$(curl -sk -u "ruba@example.test:$PW" -o /dev/null -w '%{http_code}' -X POST https://localhost/actions/$AID/execute -H 'Content-Type: application/json' -d '{"operator":"ci"}')" = "201"
-          curl -sk -u "ruba@example.test:$PW" "https://localhost/audit?run_id=$(echo "$RUN" | python3 -c 'import json,sys;print(json.load(sys.stdin)["run_id"])')" | grep -q '"identity":"sso"'
-          curl -sk -u "ruba@example.test:$PW" https://localhost/audit/verify | grep -q '"ok":true'
+          grep -q '"identity":"sso"' who.json; grep -q '"tier":3' who.json
+          code=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/whoami -u 'ruba@example.test:wrong'); test "$code" = "401"
+          # full flow as the gateway identity
+          curl -sk -u "ruba@example.test:$PW" -X POST https://localhost/runs -H 'Content-Type: application/json' -d '{"scenario_id":"SCN-002"}' -o run.json -w '%{http_code}\n'
+          AID=$(python3 -c "import json;r=json.load(open('run.json'));print([a for a in r['actions'] if a['kind']=='care'][0]['action_id'])")
+          RUNID=$(python3 -c "import json;print(json.load(open('run.json'))['run_id'])")
+          curl -sk -u "ruba@example.test:$PW" -X POST https://localhost/actions/$AID/approve -H 'Content-Type: application/json' -d '{"comment":"sso ci"}' | tee approve.json; grep -q '"status":"approved"' approve.json
+          code=$(curl -sk -u "ruba@example.test:$PW" -o exec.json -w '%{http_code}' -X POST https://localhost/actions/$AID/execute -H 'Content-Type: application/json' -d '{"operator":"ci"}'); cat exec.json; test "$code" = "201"
+          curl -sk -u "ruba@example.test:$PW" "https://localhost/audit?run_id=$RUNID" -o audit.json; grep -q '"identity":"sso"' audit.json
+          curl -sk -u "ruba@example.test:$PW" https://localhost/audit/verify | tee verify.json; grep -q '"ok":true' verify.json
       - name: Logs on failure
         if: failure()
         run: docker compose --profile sso logs --no-color | tail -200
