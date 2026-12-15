@@ -181,12 +181,18 @@ def _cmd_scenarios(args: argparse.Namespace) -> int:
 def _cmd_eval(args: argparse.Namespace) -> int:
     from .evaluate import RESULTS_DIR, render_markdown, run_all, write_results
 
-    report = run_all(get_settings())
+    from dataclasses import replace
+
+    settings = get_settings()
+    overrides = {k: v for k, v in (("llm", args.llm), ("embedder", args.embedder)) if v}
+    if overrides:
+        settings = replace(settings, **overrides)
+    report = run_all(settings)
     print(render_markdown(report))
     if not args.no_write:
         js, md = write_results(report, Path(args.out) if args.out else RESULTS_DIR)
         print(f"Written: {md}\n         {js}")
-    worst = min(s.pass_rate for s in report.suites)
+    worst = min((s.pass_rate for s in report.suites if not s.skipped), default=1.0)
     return 0 if worst >= args.fail_under else 4
 
 
@@ -234,9 +240,13 @@ def main(argv: list[str] | None = None) -> int:
         p.set_defaults(fn=_cmd_decide(decision))
 
     # ---- M3: evaluation ----
-    p = sub.add_parser("eval", help="run retrieval, grounding, policy-consistency and workflow evaluations")
+    p = sub.add_parser("eval", help="run retrieval, grounding, policy-consistency, workflow and injection evaluations")
     p.add_argument("--out", default=None, help="results directory (default evals/results)")
     p.add_argument("--no-write", action="store_true")
+    p.add_argument("--llm", choices=["none", "anthropic"], default=None,
+                   help="override AEROPROOF_LLM for this run; 'anthropic' needs ANTHROPIC_API_KEY and writes latest-anthropic.*")
+    p.add_argument("--embedder", choices=["tfidf", "voyage"], default=None,
+                   help="override AEROPROOF_EMBEDDER for this run (the index must have been built with the same embedder)")
     p.add_argument("--fail-under", type=float, default=0.0, help="exit 4 if any suite's pass rate is below this (0..1)")
     p.set_defaults(fn=_cmd_eval)
 

@@ -1,6 +1,6 @@
 # M1 — Retrieval-Augmented Generation over a Controlled Knowledge Base
 
-**Status:** implemented, tested offline (no API keys). Anthropic and Voyage paths wired but not yet exercised in CI.
+**Status:** implemented, tested offline (no API keys). Anthropic path: request shape and response parsing verified against a fake client (`tests/test_llm.py`, Dec 2026); the live call is not yet exercised — see [M5](m5-anthropic-verification.md). Voyage path wired, not verified.
 
 ## Why this shape
 
@@ -51,7 +51,7 @@ Nine synthetic policy documents for the fictional carrier **Meridian Air (MX)**:
 
 - TF-IDF is lexical. It is good enough for a 61-chunk corpus with glossary expansion; a dense embedder (Voyage) is the intended upgrade and the seam is already there.
 - Search is a full scan (NumPy dot product). Fine at this scale; `ChunkStore.search` is the single place to introduce sqlite-vec or another ANN index.
-- The Anthropic and Voyage code paths have not been run by the author in CI. They are small and follow the vendors' documented SDK calls, but treat them as "wired, not verified" until the first run on a machine with keys.
+- The Anthropic and Voyage code paths have not been run against the live APIs. The Anthropic request and response handling is unit-tested with an injected fake client; the SDK call itself follows the vendor's documented `messages.create` and is "wired, not verified" until the M5 run on a machine with a key. Voyage is wired only.
 
 ## Next
 

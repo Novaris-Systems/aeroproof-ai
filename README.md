@@ -18,7 +18,7 @@ An independent initiative by Novaris Systems
 | Human-approval gate before any action is executed | M2 | **Done** — pending → approved/rejected by a human with the required tier; append-only JSONL audit log per [MX-GV-001](data/knowledge_base/08-escalation-and-approval-matrix.md). Nothing is ever executed. |
 | Evaluation framework (retrieval relevance, grounding, traceability) | M3 | **Done** — 4 suites, 108 cases, 106 pass, runs in CI; [latest results](evals/results/latest.md) · [architecture](docs/architecture/m3-evaluation.md) |
 | Public-facing polish (badges, architecture diagram, scripted demo, contributing guide) | M4 | **Done** — [diagram](#architecture) · [demo](#demo-run--approve--audit) · [CONTRIBUTING.md](CONTRIBUTING.md) · [note](docs/architecture/m4-public-polish.md) |
-| Anthropic-path verification (results committed as a separate dated file) | M5 | **Planned** — needs a run on a machine with an `ANTHROPIC_API_KEY`; see [M3 note](docs/architecture/m3-evaluation.md#next) |
+| Anthropic-path verification (results committed as a separate dated file) | M5 | **Prepared, not run** — request/response handling unit-tested against a fake client; prompt-injection suite ready; `python -m aeroproof eval --llm anthropic` writes `latest-anthropic.*`. The live run needs an `ANTHROPIC_API_KEY` on the owner's machine; [procedure](docs/architecture/m5-anthropic-verification.md) |
 
 ## Architecture
 
@@ -86,6 +86,7 @@ Latest offline evaluation (TF-IDF embeddings, extractive baseline, no API keys �
 | grounding | 26/27 | fact recall 1.00 · fact grounding 1.00 · citation validity 1.00 |
 | policy consistency | 51/51 | 29 clauses + 18 constants cross-checked between code and policy text |
 | workflow | 3/3 | all scenario assertions and invariants hold |
+| injection | skipped | applies to LLM back-ends only; the extractive baseline echoes passages by design |
 | **total** | **106/108** | the one failing question is counted once per suite it fails in |
 
 The known failure (an out-of-scope question that mentions the airline's name is not rejected by the lexical baseline) is documented in the M3 note and left in the results deliberately. What still separates this prototype from production is listed in [the production-readiness gap list](docs/architecture/m3-evaluation.md#production-readiness-gap-list).
@@ -134,7 +135,7 @@ bash scripts/demo.sh                           # ingest → run → approve/reje
 python scripts/render_demo.py                  # regenerate docs/demo/ (transcript + GIF) from real output
 ```
 
-To answer with Claude instead of returning passages verbatim: `pip install anthropic`, copy `.env.example` to `.env`, set `AEROPROOF_LLM=anthropic` and your `ANTHROPIC_API_KEY`. The system prompt restricts answers to retrieved passages and requires `[S<n>]` citations; the trace records which passages were cited and which were retrieved but unused.
+To answer with Claude instead of returning passages verbatim: `pip install anthropic`, copy `.env.example` to `.env`, set `AEROPROOF_LLM=anthropic` and your `ANTHROPIC_API_KEY`. The system prompt restricts answers to retrieved passages and requires `[S<n>]` citations; the trace records which passages were cited and which were retrieved but unused. To evaluate that path without touching the offline baseline: `python -m aeroproof eval --llm anthropic` (writes `evals/results/latest-anthropic.*`, including the prompt-injection suite — see the [M5 procedure](docs/architecture/m5-anthropic-verification.md)).
 
 ---
 

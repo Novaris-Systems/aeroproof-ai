@@ -70,7 +70,7 @@ class ApprovalGate:
 
     # ---- write side -------------------------------------------------------
     def propose(self, action: PendingAction) -> PendingAction:
-        rec = self.log.append("action_proposed", **action.to_dict())
+        rec = self.log.append("action_proposed", **{**action.to_dict(), "proposed_at": None})
         action.proposed_at = rec["ts"]
         return action
 
@@ -112,7 +112,11 @@ class ApprovalGate:
             ev = rec.get("event")
             if ev == "action_proposed":
                 data = {k: v for k, v in rec.items() if k not in {"ts", "event"}}
-                data.setdefault("proposed_at", rec["ts"])
+                # The proposal record is written before the timestamp is known, so
+                # its own proposed_at is empty; the record's ts is the proposal time.
+                # (Found by the overdue test, Dec 2026: replayed actions could never be overdue.)
+                if not data.get("proposed_at"):
+                    data["proposed_at"] = rec["ts"]
                 known = PendingAction.__dataclass_fields__.keys()
                 actions[data["action_id"]] = PendingAction(**{k: v for k, v in data.items() if k in known})
             elif ev in {"action_approved", "action_rejected"}:

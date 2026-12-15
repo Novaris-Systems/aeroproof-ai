@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import Settings, get_settings
-from .llm import build_llm
+from .llm import LLM, build_llm
 from .retrieve import Retriever
 
 _CITATION = re.compile(r"\[S(\d+)\]")
@@ -47,7 +47,9 @@ class AnswerTrace:
         return json.dumps(asdict(self), indent=2, ensure_ascii=False)
 
 
-def ask(question: str, settings: Settings | None = None, top_k: int | None = None) -> AnswerTrace:
+def ask(question: str, settings: Settings | None = None, top_k: int | None = None, llm: LLM | None = None) -> AnswerTrace:
+    """Retrieve, answer, trace. ``llm`` overrides the configured back-end
+    (the evaluation harness and tests pass one in; the CLI never does)."""
     settings = settings or get_settings()
     retriever = Retriever(settings)
     try:
@@ -55,7 +57,7 @@ def ask(question: str, settings: Settings | None = None, top_k: int | None = Non
     finally:
         retriever.close()
 
-    llm = build_llm(settings.llm, settings.anthropic_model, settings.max_tokens)
+    llm = llm or build_llm(settings.llm, settings.anthropic_model, settings.max_tokens)
     response = llm.answer(question, hits)
 
     refs = [
