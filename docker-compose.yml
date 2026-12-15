@@ -69,11 +69,11 @@ services:
     environment:
       AEROPROOF_APPROVERS: /app/.aeroproof/approvers.json
     command: >
-      sh -c "test -f /app/.aeroproof/gateway/gateway-users.json || python -m aeroproof auth-gateway init --path /app/.aeroproof/gateway/gateway-users.json;
-             python -m aeroproof auth-gateway serve --host 0.0.0.0 --port 8091 --path /app/.aeroproof/gateway/gateway-users.json"
+      sh -c "test -f /app/gateway/gateway-users.json || python -m aeroproof auth-gateway init --path /app/gateway/gateway-users.json;
+             python -m aeroproof auth-gateway serve --host 0.0.0.0 --port 8091 --path /app/gateway/gateway-users.json"
     volumes:
       - audit-data:/app/.aeroproof:ro
-      - gateway-data:/app/.aeroproof/gateway
+      - gateway-data:/app/gateway
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8091/health').status==200 else 1)"]
       interval: 10s
