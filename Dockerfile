@@ -8,6 +8,7 @@ COPY requirements.txt pyproject.toml ./
 RUN pip install --no-cache-dir -r requirements.txt starlette uvicorn
 
 COPY aeroproof ./aeroproof
+COPY approvers.example.json ./
 COPY data ./data
 COPY evals/retrieval_cases.json ./evals/retrieval_cases.json
 

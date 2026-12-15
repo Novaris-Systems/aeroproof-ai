@@ -20,6 +20,7 @@ An independent initiative by Novaris Systems
 | Public-facing polish (badges, architecture diagram, scripted demo, contributing guide) | M4 | **Done** — [diagram](#architecture) · [demo](#demo-run--approve--audit) · [CONTRIBUTING.md](CONTRIBUTING.md) · [note](docs/architecture/m4-public-polish.md) |
 | Anthropic-path verification (results committed as a separate dated file) | M5 | **Prepared, not run** — request/response handling unit-tested against a fake client; prompt-injection suite ready; `python -m aeroproof eval --llm anthropic` writes `latest-anthropic.*`. The live run needs an `ANTHROPIC_API_KEY` on the owner's machine; [procedure](docs/architecture/m5-anthropic-verification.md) |
 | Governed execution layer (simulated executors behind the gate, hash-chained audit log, HTTP API, container) | M6 | **Done** — `execute` runs only approved actions, once; `verify` detects edits/deletions/reordering; `serve` exposes the same gate over HTTP; Docker image built and smoke-tested in CI ([architecture](docs/architecture/m6-execution-layer.md)) |
+| Identity and operations (approver registry with HMAC-signed decisions, overdue sweep, chain anchoring, approver web page) | M7 | **Done** — tier comes from a registry, never typed on the API; `verify` checks chain + anchors + signatures; `GET /` is the approver page ([architecture](docs/architecture/m7-identity-and-operations.md)) |
 
 ## Architecture
 
@@ -102,6 +103,19 @@ docker build -t aeroproof-ai . && docker run -p 8080:8080 aeroproof-ai
 ```
 
 Executors are simulated: they write to `.aeroproof/simulated_systems.jsonl`, never to a real system. The gate is a hard dependency of execution — see [the M6 note](docs/architecture/m6-execution-layer.md).
+
+## Identity and operations (M7)
+
+```bash
+python -m aeroproof approvers init                    # writes .aeroproof/approvers.json with fresh secrets (git-ignored)
+AEROPROOF_APPROVER_SECRET=... python -m aeroproof approve <id> --as duty --comment "agreed"   # signed; tier from registry
+python -m aeroproof overdue                           # flag actions past their tier's time limit (MX-GV-001 §5)
+python -m aeroproof anchor                            # record the chain head outside the log
+python -m aeroproof verify                            # chain + anchors + signatures
+python -m aeroproof serve                             # then open http://127.0.0.1:8080/  (approver page)
+```
+
+Over HTTP a decision needs `Authorization: Bearer <approver_id>:<secret>`; a typed tier is ignored. Decisions made with `--approver/--tier` instead of `--as` are still accepted on the CLI and recorded as `identity: unverified`. See [the M7 note](docs/architecture/m7-identity-and-operations.md) for the threat model and what is still not addressed.
 
 ## Quick start
 
@@ -218,6 +232,7 @@ aeroproof/                 application package
   data, policy_rules, workflow, approvals, audit                      (M2: workflow + gate)
   evaluate                                                            (M3: evaluation harness)
   executors, service                                                  (M6: gated execution, HTTP API)
+  identity, ops, static/approver.html                                 (M7: registry, signed decisions, overdue, anchors, UI)
   cli
 evals/retrieval_cases.json  evaluation questions with expected clauses and required facts
 evals/results/             committed results (latest.md / latest.json / badge-eval.json + dated copies)

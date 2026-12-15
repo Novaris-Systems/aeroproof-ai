@@ -69,9 +69,9 @@ class AuditLog:
                 last_seq += 1
         return last_seq + 1, last_hash
 
-    def append(self, event: str, **data: Any) -> dict:
+    def append(self, event: str, ts: str | None = None, **data: Any) -> dict:
         seq, prev = self._tail()
-        record = {"ts": now_iso(), "event": event, **data, "seq": seq, "prev_hash": prev}
+        record = {"ts": ts or now_iso(), "event": event, **data, "seq": seq, "prev_hash": prev}
         record["hash"] = record_hash(record)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as fh:
