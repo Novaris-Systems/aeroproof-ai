@@ -169,6 +169,39 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_execute(args: argparse.Namespace) -> int:
+    from .executors import ExecutionError, SimulatedExecutor
+
+    try:
+        r = SimulatedExecutor(_audit_log(args)).execute(args.action_id, args.operator)
+    except ExecutionError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 5
+    tag = "already executed — returning first result (idempotent)" if r.already_executed else "executed (simulated)"
+    print(f"{r.action_id}  {tag}")
+    print(f"    system: {r.system}   key: {r.idempotency_key}   at: {r.executed_at}   operator: {r.operator}")
+    print(f"    response: {r.response}")
+    return 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    v = _audit_log(args).verify()
+    print(f"{'OK' if v.ok else 'BROKEN'}: {v.reason}")
+    print(f"    records: {v.total}   chained: {v.chained}   unchained: {v.unchained}   head: {v.head[:16]}…")
+    if not v.ok:
+        print(f"    first break at seq {v.first_break}")
+    return 0 if v.ok else 6
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from .service import create_app
+
+    uvicorn.run(create_app(_audit_log(args)), host=args.host, port=args.port, log_level="info")
+    return 0
+
+
 def _cmd_scenarios(args: argparse.Namespace) -> int:
     from .data import list_scenarios, load_scenario
 
@@ -249,6 +282,23 @@ def main(argv: list[str] | None = None) -> int:
                    help="override AEROPROOF_EMBEDDER for this run (the index must have been built with the same embedder)")
     p.add_argument("--fail-under", type=float, default=0.0, help="exit 4 if any suite's pass rate is below this (0..1)")
     p.set_defaults(fn=_cmd_eval)
+
+    # ---- M6: execution layer ----
+    p = sub.add_parser("execute", help="run the simulated executor for an APPROVED action (refused otherwise)")
+    p.add_argument("action_id")
+    p.add_argument("--operator", required=True, help="who is triggering execution (recorded)")
+    p.add_argument("--audit", default=None)
+    p.set_defaults(fn=_cmd_execute)
+
+    p = sub.add_parser("verify", help="verify the audit log's hash chain")
+    p.add_argument("--audit", default=None)
+    p.set_defaults(fn=_cmd_verify)
+
+    p = sub.add_parser("serve", help="run the HTTP API (requires uvicorn + starlette)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--audit", default=None)
+    p.set_defaults(fn=_cmd_serve)
 
     p = sub.add_parser("audit", help="print the append-only audit log")
     p.add_argument("--run", default=None)

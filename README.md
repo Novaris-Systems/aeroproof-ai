@@ -19,6 +19,7 @@ An independent initiative by Novaris Systems
 | Evaluation framework (retrieval relevance, grounding, traceability) | M3 | **Done** — 4 suites, 108 cases, 106 pass, runs in CI; [latest results](evals/results/latest.md) · [architecture](docs/architecture/m3-evaluation.md) |
 | Public-facing polish (badges, architecture diagram, scripted demo, contributing guide) | M4 | **Done** — [diagram](#architecture) · [demo](#demo-run--approve--audit) · [CONTRIBUTING.md](CONTRIBUTING.md) · [note](docs/architecture/m4-public-polish.md) |
 | Anthropic-path verification (results committed as a separate dated file) | M5 | **Prepared, not run** — request/response handling unit-tested against a fake client; prompt-injection suite ready; `python -m aeroproof eval --llm anthropic` writes `latest-anthropic.*`. The live run needs an `ANTHROPIC_API_KEY` on the owner's machine; [procedure](docs/architecture/m5-anthropic-verification.md) |
+| Governed execution layer (simulated executors behind the gate, hash-chained audit log, HTTP API, container) | M6 | **Done** — `execute` runs only approved actions, once; `verify` detects edits/deletions/reordering; `serve` exposes the same gate over HTTP; Docker image built and smoke-tested in CI ([architecture](docs/architecture/m6-execution-layer.md)) |
 
 ## Architecture
 
@@ -90,6 +91,17 @@ Latest offline evaluation (TF-IDF embeddings, extractive baseline, no API keys �
 | **total** | **106/108** | the one failing question is counted once per suite it fails in |
 
 The known failure (an out-of-scope question that mentions the airline's name is not rejected by the lexical baseline) is documented in the M3 note and left in the results deliberately. What still separates this prototype from production is listed in [the production-readiness gap list](docs/architecture/m3-evaluation.md#production-readiness-gap-list).
+
+## Execution layer and API (M6)
+
+```bash
+python -m aeroproof execute <RUN-id>-A02 --operator "ops-desk"   # refused unless the action is approved
+python -m aeroproof verify                                        # audit hash chain intact?
+python -m aeroproof serve --port 8080                             # HTTP API (pip install starlette uvicorn)
+docker build -t aeroproof-ai . && docker run -p 8080:8080 aeroproof-ai
+```
+
+Executors are simulated: they write to `.aeroproof/simulated_systems.jsonl`, never to a real system. The gate is a hard dependency of execution — see [the M6 note](docs/architecture/m6-execution-layer.md).
 
 ## Quick start
 
@@ -205,6 +217,7 @@ aeroproof/                 application package
   chunking, glossary, embeddings, store, ingest, retrieve, llm, rag   (M1: RAG)
   data, policy_rules, workflow, approvals, audit                      (M2: workflow + gate)
   evaluate                                                            (M3: evaluation harness)
+  executors, service                                                  (M6: gated execution, HTTP API)
   cli
 evals/retrieval_cases.json  evaluation questions with expected clauses and required facts
 evals/results/             committed results (latest.md / latest.json / badge-eval.json + dated copies)

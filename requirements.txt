@@ -7,3 +7,7 @@ pytest>=8.0
 # Optional — enable with AEROPROOF_LLM=anthropic / AEROPROOF_EMBEDDER=voyage
 # anthropic>=0.40
 # voyageai>=0.3
+
+# Optional — HTTP API (python -m aeroproof serve)
+# starlette>=0.37
+# uvicorn>=0.29
