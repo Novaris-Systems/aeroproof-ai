@@ -35,9 +35,10 @@
   <span id="health" class="tag"></span>
 </header>
 <main>
-  <div class="row">
-    <label>Approver id <input id="aid" placeholder="duty" size="10"></label>
-    <label>Secret <input id="secret" type="password" placeholder="from the registry" size="22"></label>
+  <div class="row" id="credrow">
+    <span id="who" class="meta"></span>
+    <label id="aidl">Approver id <input id="aid" placeholder="duty" size="10"></label>
+    <label id="secl">Secret <input id="secret" type="password" placeholder="from the registry" size="22"></label>
     <label>Scenario <select id="scenario"></select></label>
     <button id="run" class="primary">Run scenario</button>
     <button id="refresh">Refresh</button>
@@ -52,18 +53,26 @@
 <script>
 const $ = s => document.querySelector(s);
 const log = m => { const el = $('#log'); el.textContent = `${new Date().toISOString().slice(11,19)}  ${m}\n` + el.textContent; };
-const cred = () => `Bearer ${$('#aid').value.trim()}:${$('#secret').value}`;
+let gatewayIdentity = null;
+const cred = () => gatewayIdentity ? '' : `Bearer ${$('#aid').value.trim()}:${$('#secret').value}`;
 try { $('#aid').value = localStorage.getItem('aeroproof.aid') || ''; } catch (e) {}
 $('#aid').addEventListener('change', () => { try { localStorage.setItem('aeroproof.aid', $('#aid').value); } catch (e) {} });
 
 async function api(path, opts = {}) {
-  const r = await fetch(path, { headers: { 'Content-Type': 'application/json', ...(opts.auth ? { Authorization: cred() } : {}) },
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json', ...(opts.auth && cred() ? { Authorization: cred() } : {}) },
                                 method: opts.method || (opts.body ? 'POST' : 'GET'), body: opts.body ? JSON.stringify(opts.body) : undefined });
   let data = null; try { data = await r.json(); } catch (e) {}
   if (!r.ok) { log(`${r.status} ${path}: ${data && data.error ? data.error : r.statusText}`); throw new Error(data && data.error || r.statusText); }
   return data;
 }
 
+async function whoami() {
+  try {
+    const r = await fetch('/whoami'); if (!r.ok) throw 0;
+    const w = await r.json();
+    if (w.identity === 'sso') { gatewayIdentity = w; $('#who').textContent = `Signed in via gateway as ${w.name} (${w.email}) — Tier ${w.tier}`; $('#aidl').style.display = 'none'; $('#secl').style.display = 'none'; }
+  } catch (e) { gatewayIdentity = null; }
+}
 async function health() {
   const h = await api('/health');
   const a = h.audit;
@@ -102,7 +111,7 @@ $('#refresh').onclick = load;
 $('#sweep').onclick = async () => { const f = await api('/actions/sweep', { method: 'POST', body: {} }); log(`sweep: ${f.length} newly overdue`); await load(); };
 $('#anchor').onclick = async () => { const a = await api('/audit/anchor', { method: 'POST', body: {}, auth: true }); log(`anchored seq ${a.seq} head ${a.head}`); await health(); };
 $('#verify').onclick = async () => { try { const v = await api('/audit/verify'); log(`verify OK — chain ${v.chain.reason}; anchors ${v.anchors.reason}; signatures ${v.signatures.reason}`); } catch (e) {} await health(); };
-scenarios().then(load).catch(e => log(String(e)));
+whoami().then(scenarios).then(load).catch(e => log(String(e)));
 </script>
 </body>
 </html>

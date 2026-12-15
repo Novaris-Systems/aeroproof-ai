@@ -76,7 +76,7 @@ class ApprovalGate:
         return action
 
     def decide(self, action_id: str, decision: str, approver: str, approver_tier: int, comment: str = "",
-               credential: "Approver | None" = None) -> PendingAction:
+               credential: "Approver | None" = None, identity: str = "signed") -> PendingAction:
         """Record a human decision.
 
         ``credential``: an :class:`~aeroproof.identity.Approver` from the registry. When given, the
@@ -107,7 +107,11 @@ class ApprovalGate:
                       comment=comment, required_tier=action.required_tier)
         if credential is not None:
             ts = now_iso()
-            fields.update(identity="signed", approver_id=credential.approver_id)
+            if identity not in {"signed", "sso"}:
+                raise ApprovalError("identity must be 'signed' or 'sso'")
+            fields.update(identity=identity, approver_id=credential.approver_id)
+            if identity == "sso":
+                fields["email"] = credential.email
             fields["signature"] = sign_decision({"event": f"action_{decision}", "ts": ts, **fields}, credential.secret)
             rec = self.log.append(f"action_{decision}", ts=ts, **fields)
         else:

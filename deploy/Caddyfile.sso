@@ -1,0 +1,50 @@
+# Gateway-identity variant (M9): every request is authenticated by the auth gateway before it
+# reaches the API, and the verified identity travels as X-Forwarded-User / X-Forwarded-Email.
+#
+# In development and CI the gateway is `aeroproof auth-gateway` (Basic auth against a users
+# file). In production point forward_auth at an OIDC proxy — oauth2-proxy, Authelia, Pomerium —
+# which answers the same sub-request with the same headers. Nothing else changes.
+#
+# Select with:  CADDYFILE=Caddyfile.sso docker compose --profile sso up --build
+{
+	admin off
+}
+
+https://localhost, https://aeroproof.local {
+	tls internal
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	request_body {
+		max_size 64KB
+	}
+
+	# Health stays open so load balancers can probe without credentials.
+	@health path /health
+	handle @health {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		# Ask the gateway; on 200 copy its identity headers onto the upstream request.
+		forward_auth auth-gateway:8091 {
+			uri /verify
+			copy_headers X-Forwarded-User X-Forwarded-Email
+		}
+		reverse_proxy api:8080 {
+			# The API trusts X-Forwarded-* only when this shared secret is present —
+			# a client that reaches the API directly cannot forge an identity.
+			header_up X-Aeroproof-Proxy-Secret {env.AEROPROOF_PROXY_SECRET}
+		}
+	}
+}
+
+http://localhost, http://aeroproof.local {
+	redir https://{host}{uri} permanent
+}

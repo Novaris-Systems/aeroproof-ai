@@ -32,6 +32,7 @@ from starlette.routing import Route
 
 import asyncio
 import contextlib
+import os
 from pathlib import Path
 
 from starlette.responses import HTMLResponse
@@ -60,8 +61,22 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
     registry = registry or ApproverRegistry()
     sink = sink or RemoteAnchorSink.from_env()
 
+    proxy_secret = os.getenv("AEROPROOF_PROXY_SECRET", "")
+
     def _credential(request: Request):
-        """Authorization: Bearer <approver_id>:<secret>. The API never accepts a typed tier."""
+        """Two ways in, never a typed tier.
+
+        1. Gateway identity (M9): the reverse proxy has authenticated the user and sets X-Forwarded-Email.
+           Trusted only when the proxy also sends X-Aeroproof-Proxy-Secret matching AEROPROOF_PROXY_SECRET,
+           so a client talking to the API directly cannot forge the header. Returns (approver, "sso").
+        2. Registry credential (M7): Authorization: Bearer <approver_id>:<secret>. Returns (approver, "signed").
+        """
+        if proxy_secret and request.headers.get("x-aeroproof-proxy-secret", "") == proxy_secret:
+            email = request.headers.get("x-forwarded-email", "")
+            if email:
+                if not registry.available:
+                    raise IdentityError("no approver registry on the server")
+                return registry.by_email(email), "sso"
         auth = request.headers.get("authorization", "")
         if not auth.lower().startswith("bearer "):
             raise IdentityError("missing Authorization: Bearer <approver_id>:<secret>")
@@ -71,10 +86,19 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
         aid, secret = token.split(":", 1)
         if not registry.available:
             raise IdentityError("no approver registry on the server (python -m aeroproof approvers init)")
-        return registry.authenticate(aid, secret)
+        return registry.authenticate(aid, secret), "signed"
 
     async def ui(_: Request):
         return HTMLResponse((STATIC_DIR / "approver.html").read_text(encoding="utf-8"))
+
+    async def whoami(request: Request):
+        """What identity the API sees for this request — useful behind a gateway."""
+        try:
+            cred, how = _credential(request)
+        except IdentityError as exc:
+            return _err(401, str(exc))
+        return JSONResponse({"approver_id": cred.approver_id, "name": cred.name, "tier": cred.tier,
+                             "email": cred.email, "identity": how})
 
     async def health(_: Request):
         v = log.verify()
@@ -85,7 +109,7 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
             ok_r, n_r, why_r = verify_remote_anchors(log, sink)
             remote = {"ok": ok_r, "anchors": n_r, "reason": why_r, "url": sink.base_url}
         return JSONResponse({"status": "ok", "version": __version__, "mode": "public prototype — simulated executors",
-                             "registry": registry.available,
+                             "registry": registry.available, "gateway_identity": bool(proxy_secret),
                              "audit": {"ok": v.ok and ok_a and ok_s and (remote is None or remote["ok"]), "records": v.total,
                                        "chained": v.chained, "head": v.head, "anchors": n_a,
                                        "signed_decisions": n_s, "unverified_decisions": n_u, "remote_anchors": remote}})
@@ -135,13 +159,13 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
     def _decide(decision: str):
         async def fn(request: Request):
             try:
-                cred = _credential(request)
+                cred, how = _credential(request)
             except IdentityError as exc:
                 return _err(401, str(exc))
             body = await request.json() if await request.body() else {}
             try:
                 a = gate.decide(request.path_params["action_id"], decision, cred.name, cred.tier,
-                                str(body.get("comment", "")), credential=cred)
+                                str(body.get("comment", "")), credential=cred, identity=how)
             except ApprovalError as exc:
                 return _err(409, str(exc))
             return JSONResponse(a.to_dict())
@@ -216,6 +240,7 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
     return Starlette(lifespan=lifespan, routes=[
         Route("/", ui),
         Route("/health", health),
+        Route("/whoami", whoami),
         Route("/scenarios", scenarios),
         Route("/runs", create_run, methods=["POST"]),
         Route("/runs/{run_id}/actions", run_actions),

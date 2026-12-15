@@ -53,6 +53,7 @@ class Approver:
     name: str
     tier: int
     secret: str
+    email: str | None = None
 
 
 def _registry_path() -> Path:
@@ -73,7 +74,8 @@ class ApproverRegistry:
                     raise IdentityError(f"approver {aid}: tier must be 0-3")
                 if not rec.get("secret"):
                     raise IdentityError(f"approver {aid}: secret is empty")
-                self._approvers[aid] = Approver(aid, rec.get("name", aid), tier, rec["secret"])
+                self._approvers[aid] = Approver(aid, rec.get("name", aid), tier, rec["secret"],
+                                                (rec.get("email") or None) and rec["email"].lower())
 
     @property
     def available(self) -> bool:
@@ -88,6 +90,13 @@ class ApproverRegistry:
         except KeyError:
             raise IdentityError(f"unknown approver id {approver_id!r}") from None
 
+    def by_email(self, email: str) -> Approver:
+        """Gateway identity: the proxy has authenticated ``email``; map it to a registry entry (tier comes from here)."""
+        for a in self._approvers.values():
+            if a.email and a.email == (email or "").lower():
+                return a
+        raise IdentityError(f"authenticated user {email!r} is not a registered approver")
+
     def authenticate(self, approver_id: str, secret: str) -> Approver:
         a = self.get(approver_id)
         if not hmac.compare_digest(a.secret.encode(), (secret or "").encode()):
@@ -100,10 +109,10 @@ class ApproverRegistry:
             raise IdentityError(f"{path} exists; pass overwrite to replace it")
         template = {
             "_comment": "AeroProof AI approver registry. Keep this file out of git. tier per MX-GV-001 §2.",
-            "ruba": {"name": "Ruba Anwar", "tier": 3, "secret": _secrets.token_urlsafe(24)},
-            "opsdir": {"name": "Operations Director", "tier": 2, "secret": _secrets.token_urlsafe(24)},
-            "duty": {"name": "Duty Manager", "tier": 1, "secret": _secrets.token_urlsafe(24)},
-            "agent": {"name": "Customer Service Agent", "tier": 0, "secret": _secrets.token_urlsafe(24)},
+            "ruba": {"name": "Ruba Anwar", "tier": 3, "email": "ruba@example.test", "secret": _secrets.token_urlsafe(24)},
+            "opsdir": {"name": "Operations Director", "tier": 2, "email": "opsdir@example.test", "secret": _secrets.token_urlsafe(24)},
+            "duty": {"name": "Duty Manager", "tier": 1, "email": "duty@example.test", "secret": _secrets.token_urlsafe(24)},
+            "agent": {"name": "Customer Service Agent", "tier": 0, "email": "agent@example.test", "secret": _secrets.token_urlsafe(24)},
         }
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(template, indent=2) + "\n", encoding="utf-8")
@@ -111,7 +120,7 @@ class ApproverRegistry:
 
 
 # ---- signatures -------------------------------------------------------------
-SIGNED_FIELDS = ("event", "action_id", "run_id", "approver", "approver_id", "approver_tier", "comment", "required_tier", "ts")
+SIGNED_FIELDS = ("event", "action_id", "run_id", "approver", "approver_id", "approver_tier", "comment", "required_tier", "ts", "identity", "email")
 
 
 def decision_payload(record: dict) -> bytes:
@@ -125,7 +134,7 @@ def sign_decision(record: dict, secret: str) -> str:
 
 def verify_decision(record: dict, registry: ApproverRegistry) -> tuple[bool, str]:
     """(ok, reason) for one decision record. Unsigned records are reported, not failed."""
-    if record.get("identity") != "signed":
+    if record.get("identity") not in {"signed", "sso"}:
         return True, record.get("identity", "unverified")
     aid = record.get("approver_id")
     try:
@@ -137,4 +146,4 @@ def verify_decision(record: dict, registry: ApproverRegistry) -> tuple[bool, str
         return False, "signature does not match"
     if int(record.get("approver_tier", -1)) != a.tier:
         return False, f"recorded tier {record.get('approver_tier')} != registry tier {a.tier}"
-    return True, "signed"
+    return True, record["identity"]
