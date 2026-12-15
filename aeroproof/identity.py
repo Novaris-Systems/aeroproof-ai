@@ -105,6 +105,7 @@ class Approver:
     secret: str
     key_id: str = LEGACY_KEY_ID
     keys: tuple[Key, ...] = field(default=(), compare=False, repr=False)
+    email: str | None = None
 
 
 def _registry_path() -> Path:
@@ -116,12 +117,14 @@ class ApproverRegistry:
         self.path = path or _registry_path()
         self._names: dict[str, tuple[str, int]] = {}
         self._keys: dict[str, list[Key]] = {}
+        self._emails: dict[str, str] = {}
         self._mtime: float | None = None
         self._load()
 
     def _load(self) -> None:
         names: dict[str, tuple[str, int]] = {}
         keys_by: dict[str, list[Key]] = {}
+        emails: dict[str, str] = {}
         if self.path.exists():
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             for aid, rec in raw.items():
@@ -132,8 +135,10 @@ class ApproverRegistry:
                     raise IdentityError(f"approver {aid}: tier must be 0-3")
                 keys_by[aid] = self._load_keys(aid, rec)
                 names[aid] = (rec.get("name", aid), tier)
+                if rec.get("email"):
+                    emails[aid] = rec["email"].lower()
             self._mtime = self.path.stat().st_mtime
-        self._names, self._keys = names, keys_by
+        self._names, self._keys, self._emails = names, keys_by, emails
 
     def refresh(self) -> bool:
         """Re-read the file if it changed on disk (a rotation or revocation made by the CLI
@@ -180,7 +185,17 @@ class ApproverRegistry:
 
     def _approver(self, approver_id: str, key: Key) -> Approver:
         name, tier = self._names[approver_id]
-        return Approver(approver_id, name, tier, key.secret, key.kid, tuple(self._keys[approver_id]))
+        return Approver(approver_id, name, tier, key.secret, key.kid, tuple(self._keys[approver_id]),
+                        self._emails.get(approver_id))
+
+    def by_email(self, email: str, at: datetime | None = None) -> Approver:
+        """Gateway identity (M10): the proxy has authenticated ``email``; map it to a registry entry.
+        The tier comes from here, never from the gateway. The approver's newest active key signs the record."""
+        wanted = (email or "").lower()
+        for aid, e in self._emails.items():
+            if e == wanted:
+                return self.get(aid, at)
+        raise IdentityError(f"authenticated user {email!r} is not a registered approver")
 
     def get(self, approver_id: str, at: datetime | None = None) -> Approver:
         """The approver with their newest *active* key (for signing). Raises if no key is active."""
@@ -214,6 +229,8 @@ class ApproverRegistry:
         for aid in self.ids():
             name, tier = self._names[aid]
             out[aid] = {"name": name, "tier": tier, "keys": [k.to_dict() for k in self._keys[aid]]}
+            if aid in self._emails:
+                out[aid]["email"] = self._emails[aid]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -258,18 +275,19 @@ class ApproverRegistry:
             raise IdentityError(f"{path} exists; pass overwrite to replace it")
         created = _now().isoformat(timespec="seconds")
 
-        def entry(name, tier):
-            return {"name": name, "tier": tier,
+        def entry(name, tier, email):
+            return {"name": name, "tier": tier, "email": email,
                     "keys": [{"kid": "k1", "secret": _secrets.token_urlsafe(24), "created": created,
                               "expires": None, "revoked": None}]}
 
         template = {
             "_comment": "AeroProof AI approver registry. Keep this file out of git. tier per MX-GV-001 §2; "
-                        "keys: kid/secret/created/expires/revoked (ISO-8601, UTC). Rotate with: aeroproof approvers rotate <id>.",
-            "ruba": entry("Ruba Anwar", 3),
-            "opsdir": entry("Operations Director", 2),
-            "duty": entry("Duty Manager", 1),
-            "agent": entry("Customer Service Agent", 0),
+                        "keys: kid/secret/created/expires/revoked (ISO-8601, UTC). Rotate with: aeroproof approvers rotate <id>. "
+                        "email: identity asserted by the auth gateway (M10).",
+            "ruba": entry("Ruba Anwar", 3, "ruba@example.test"),
+            "opsdir": entry("Operations Director", 2, "opsdir@example.test"),
+            "duty": entry("Duty Manager", 1, "duty@example.test"),
+            "agent": entry("Customer Service Agent", 0, "agent@example.test"),
         }
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(template, indent=2) + "\n", encoding="utf-8")
@@ -277,7 +295,7 @@ class ApproverRegistry:
 
 
 # ---- signatures -------------------------------------------------------------
-SIGNED_FIELDS = ("event", "action_id", "run_id", "approver", "approver_id", "approver_tier", "comment", "required_tier", "ts")
+SIGNED_FIELDS = ("event", "action_id", "run_id", "approver", "approver_id", "approver_tier", "comment", "required_tier", "ts", "identity", "email")
 
 
 def decision_payload(record: dict) -> bytes:
@@ -296,7 +314,7 @@ def verify_decision(record: dict, registry: ApproverRegistry) -> tuple[bool, str
     are checked against the legacy key ``k0``, or, failing that, every key). A key that was
     later rotated out still verifies the decisions it signed while valid; a decision
     timestamped after the key expired or was revoked is a failure."""
-    if record.get("identity") != "signed":
+    if record.get("identity") not in {"signed", "sso"}:
         return True, record.get("identity", "unverified")
     aid = record.get("approver_id")
     try:
@@ -318,4 +336,4 @@ def verify_decision(record: dict, registry: ApproverRegistry) -> tuple[bool, str
         status = key.status_at(at)
         if status != "active":
             return False, f"signed with {status} key {key.kid}"
-    return True, "signed"
+    return True, record["identity"]

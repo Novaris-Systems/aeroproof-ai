@@ -4,6 +4,9 @@
 #   open https://localhost/           (approver page; Caddy's internal CA → accept the certificate once)
 #   curl -k https://localhost/health
 #
+# Gateway identity (M10): CADDYFILE=Caddyfile.sso docker compose --profile sso up --build
+#   The browser is asked to sign in by the gateway; the approver page then needs no secret.
+#
 # Three containers, three volumes, one trust boundary:
 #   caddy        TLS termination; the only published port.
 #   api          the workflow, gate, simulated executors, audit log (volume: audit-data).
@@ -22,8 +25,10 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    environment:
+      AEROPROOF_PROXY_SECRET: ${AEROPROOF_PROXY_SECRET:-change-me-proxy-secret}
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
@@ -38,6 +43,7 @@ services:
       AEROPROOF_APPROVERS: /app/.aeroproof/approvers.json
       AEROPROOF_ANCHOR_URL: http://anchor-store:8090
       AEROPROOF_ANCHOR_TOKEN: ${AEROPROOF_ANCHOR_TOKEN:-change-me-anchor-token}
+      AEROPROOF_PROXY_SECRET: ${AEROPROOF_PROXY_SECRET:-change-me-proxy-secret}
       AEROPROOF_LLM: ${AEROPROOF_LLM:-none}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     command: >
@@ -54,6 +60,28 @@ services:
       interval: 10s
       timeout: 3s
       retries: 12
+    restart: unless-stopped
+
+  # Optional (profile "sso"): mock forward-auth gateway. Replace with an OIDC proxy in production.
+  auth-gateway:
+    build: .
+    profiles: ["sso"]
+    environment:
+      AEROPROOF_APPROVERS: /app/.aeroproof/approvers.json
+    command: >
+      sh -c "test -f /app/gateway/gateway-users.json || python -m aeroproof auth-gateway init --path /app/gateway/gateway-users.json;
+             python -m aeroproof auth-gateway serve --host 0.0.0.0 --port 8091 --path /app/gateway/gateway-users.json"
+    volumes:
+      - audit-data:/app/.aeroproof:ro
+      - gateway-data:/app/gateway
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8091/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      api:
+        condition: service_healthy
     restart: unless-stopped
 
   anchor-store:
@@ -73,5 +101,6 @@ services:
 volumes:
   audit-data:
   anchor-data:
+  gateway-data:
   caddy-data:
   caddy-config:

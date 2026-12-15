@@ -209,3 +209,123 @@ def test_unreachable_store_is_a_verification_failure(tmp_path):
     log.append("e")
     ok, n, why = verify_remote_anchors(log, RemoteAnchorSink("http://127.0.0.1:9", "x", timeout=0.5))
     assert not ok and "unreachable" in why
+
+
+# ---------------------------------------------------------------- M9: gateway identity
+import base64
+import os
+
+from aeroproof.auth_gateway import GatewayUsers, serve as serve_gateway
+
+
+def test_registry_by_email_and_sso_decision_verifies(tmp_path):
+    reg = _reg(tmp_path)
+    a = reg.by_email("RUBA@example.test")
+    assert a.approver_id == "ruba" and a.tier == 3
+    with pytest.raises(IdentityError, match="not a registered approver"):
+        reg.by_email("stranger@example.test")
+    log = AuditLog(tmp_path / "a.jsonl")
+    act = _action(log, tier=2)
+    done = ApprovalGate(log).decide(act.action_id, "approved", "", 0, "via sso", credential=a, identity="sso")
+    assert done.approver_tier == 3
+    rec = [r for r in log.read() if r["event"] == "action_approved"][0]
+    assert rec["identity"] == "sso" and rec["email"] == "ruba@example.test"
+    assert verify_decision(rec, reg) == (True, "sso")
+    assert verify_decision({**rec, "email": "other@example.test"}, reg)[0] is False  # email is signed too
+    ok, signed, unverified, _ = verify_signatures(log, reg)
+    assert ok and signed == 1
+    other = _action(log, tier=0, aid="RUN-X-A02")
+    with pytest.raises(ApprovalError, match="identity must be"):
+        ApprovalGate(log).decide(other.action_id, "approved", "", 0, credential=a, identity="magic")
+
+
+@pytest.fixture
+def gateway(tmp_path):
+    plain = GatewayUsers.write_template(tmp_path / "users.json", {"duty@example.test": "Duty Manager"})
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = serve_gateway("127.0.0.1", port, tmp_path / "users.json")
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{port}", plain["duty@example.test"]
+    server.shutdown()
+
+
+def _basic(url, email, pw):
+    req = urllib.request.Request(url + "/verify", headers={"Authorization": "Basic " + base64.b64encode(f"{email}:{pw}".encode()).decode()})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, dict(r.headers)
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers)
+
+
+def test_mock_gateway_verify(gateway):
+    url, pw = gateway
+    st, h = _basic(url, "duty@example.test", pw)
+    assert st == 200 and h["X-Forwarded-Email"] == "duty@example.test" and h["X-Forwarded-User"] == "Duty Manager"
+    # Caddy forward_auth preserves the original query string on the sub-request
+    req = urllib.request.Request(url + "/verify?run_id=RUN-1&x=1", headers={"Authorization": "Basic " + base64.b64encode(f"duty@example.test:{pw}".encode()).decode()})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        assert r.status == 200
+    st, h = _basic(url, "duty@example.test", "wrong")
+    assert st == 401 and "Basic" in h["WWW-Authenticate"]
+    st, _ = _basic(url, "nobody@example.test", pw)
+    assert st == 401
+    req = urllib.request.Request(url + "/verify")
+    try:
+        urllib.request.urlopen(req, timeout=5)
+    except urllib.error.HTTPError as e:
+        assert e.code == 401
+
+
+def test_api_gateway_headers_require_proxy_secret(tmp_path, monkeypatch):
+    """Header identity is trusted only with the proxy secret; a direct client cannot spoof it."""
+    pytest.importorskip("uvicorn")
+    from aeroproof.service import create_app
+
+    monkeypatch.setenv("AEROPROOF_PROXY_SECRET", "pxy")
+    reg = _reg(tmp_path)
+    log = AuditLog(tmp_path / "a.jsonl")
+    import uvicorn
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(create_app(log, reg, sweep_seconds=0, anchor_seconds=0), host="127.0.0.1", port=port, log_level="error"))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{port}"
+    import time
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(base + "/health", timeout=1)
+            break
+        except Exception:
+            time.sleep(0.1)
+
+    def who(headers):
+        req = urllib.request.Request(base + "/whoami", headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    try:
+        st, body = who({"X-Forwarded-Email": "ruba@example.test"})            # spoof without proxy secret
+        assert st == 401
+        st, body = who({"X-Forwarded-Email": "ruba@example.test", "X-Aeroproof-Proxy-Secret": "nope"})
+        assert st == 401
+        st, body = who({"X-Forwarded-Email": "ruba@example.test", "X-Aeroproof-Proxy-Secret": "pxy"})
+        assert st == 200 and body == {"approver_id": "ruba", "name": "Ruba Anwar", "tier": 3, "email": "ruba@example.test", "identity": "sso"}
+        st, body = who({"X-Forwarded-Email": "stranger@example.test", "X-Aeroproof-Proxy-Secret": "pxy"})
+        assert st == 401 and "not a registered approver" in body["error"]
+        st, body = who({"Authorization": f"Bearer duty:{reg.get('duty').secret}"})   # bearer still works
+        assert st == 200 and body["identity"] == "signed" and body["tier"] == 1
+        st, h = 0, json.loads(urllib.request.urlopen(base + "/health").read())
+        assert h["gateway_identity"] is True
+    finally:
+        server.should_exit = True
+        t.join(timeout=5)
