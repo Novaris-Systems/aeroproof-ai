@@ -1,5 +1,10 @@
 # AeroProof AI
 
+[![CI](https://github.com/Novaris-Systems/aeroproof-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Novaris-Systems/aeroproof-ai/actions/workflows/ci.yml)
+[![Evaluation](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FNovaris-Systems%2Faeroproof-ai%2Fmain%2Fevals%2Fresults%2Fbadge-eval.json)](evals/results/latest.md)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue)](.github/workflows/ci.yml)
+[![Offline by default](https://img.shields.io/badge/API%20keys-none%20required-informational)](#quick-start)
+
 Enterprise Agent Intelligence, Evaluation & Reliability Platform
 
 An independent initiative by Novaris Systems
@@ -12,6 +17,66 @@ An independent initiative by Novaris Systems
 | Workflow orchestration (multi-step disruption handling) | M2 | **Done** — 8-step run over scenario files ([architecture](docs/architecture/m2-workflow-approval.md)) |
 | Human-approval gate before any action is executed | M2 | **Done** — pending → approved/rejected by a human with the required tier; append-only JSONL audit log per [MX-GV-001](data/knowledge_base/08-escalation-and-approval-matrix.md). Nothing is ever executed. |
 | Evaluation framework (retrieval relevance, grounding, traceability) | M3 | **Done** — 4 suites, 108 cases, 106 pass, runs in CI; [latest results](evals/results/latest.md) · [architecture](docs/architecture/m3-evaluation.md) |
+| Public-facing polish (badges, architecture diagram, scripted demo, contributing guide) | M4 | **Done** — [diagram](#architecture) · [demo](#demo-run--approve--audit) · [CONTRIBUTING.md](CONTRIBUTING.md) · [note](docs/architecture/m4-public-polish.md) |
+| Anthropic-path verification (results committed as a separate dated file) | M5 | **Planned** — needs a run on a machine with an `ANTHROPIC_API_KEY`; see [M3 note](docs/architecture/m3-evaluation.md#next) |
+
+## Architecture
+
+```mermaid
+flowchart TB
+    classDef data fill:#f3f6fa,stroke:#8a97a8,color:#1f2933
+    classDef m1 fill:#e7f1fb,stroke:#2f6fb3,color:#10243d
+    classDef m2 fill:#e9f7ee,stroke:#2e8b57,color:#0f3320
+    classDef m3 fill:#fdf3e2,stroke:#c77d12,color:#3d2600
+    classDef human fill:#fff,stroke:#333,stroke-width:2px,color:#000
+
+    subgraph KB["Synthetic data — fictional carrier Meridian Air (MX)"]
+        direction LR
+        POL["knowledge_base/*.md<br/>9 policy documents"]:::data
+        OPS["flights.csv · passengers.csv<br/>scenarios/*.json"]:::data
+    end
+
+    subgraph M1["M1 — RAG over a controlled document store"]
+        direction TB
+        ING["ingest · chunk by heading<br/>+ glossary expansion"]:::m1
+        IDX[("SQLite index<br/>TF-IDF (Voyage optional)<br/>stable chunk ids")]:::m1
+        RET["retrieve · cosine top-k"]:::m1
+        ANS["answer · extractive (Claude optional)<br/>cites [S&lt;n&gt;] or says 'Not covered'"]:::m1
+        ING --> IDX --> RET --> ANS
+    end
+
+    subgraph M2["M2 — Disruption workflow + human-approval gate"]
+        direction TB
+        WF["run_scenario · 8 steps<br/>policy_rules give tier + clause per action"]:::m2
+        GATE["ApprovalGate<br/>pending → approved / rejected by a human<br/>refuses under-tier, blank identity, second decision"]:::m2
+        LOG[("audit.jsonl · append-only<br/>state replayed from the log<br/>nothing is ever executed")]:::m2
+        WF -- "actions proposed as pending" --> GATE --> LOG
+    end
+
+    subgraph M3["M3 — Evaluation harness · CI on every push · fail-under 0.9"]
+        direction LR
+        EV["retrieval · grounding<br/>policy consistency · workflow"]:::m3
+        RES["evals/results/latest.md<br/>committed, dated"]:::m3
+        EV --> RES
+    end
+
+    HUM(["Human approver<br/>CLI approve / reject<br/>with identity + tier"]):::human
+
+    POL --> ING
+    OPS --> WF
+    RET -- "evidence chunk ids" --> WF
+    HUM --> GATE
+    M1 -. "27 questions" .-> EV
+    M2 -. "3 scenarios · clauses vs policy text" .-> EV
+```
+
+Source: [`docs/architecture/overview.mmd`](docs/architecture/overview.mmd) · rendered [SVG](docs/architecture/aeroproof-architecture.svg) · one design note per milestone in [`docs/architecture/`](docs/architecture/).
+
+## Demo: run → approve → audit
+
+![Scripted demo: a disruption scenario runs, a human approves one action and rejects another, an under-tier approval is refused, and the audit log is printed](docs/demo/aeroproof-demo.gif)
+
+The recording is generated from real command output by `python scripts/render_demo.py` (which runs [`scripts/demo.sh`](scripts/demo.sh) against a throw-away audit log). Full text: [`docs/demo/transcript.md`](docs/demo/transcript.md).
 
 Latest offline evaluation (TF-IDF embeddings, extractive baseline, no API keys — see `evals/results/latest.md` for the generation timestamp and the one known failure):
 
@@ -55,11 +120,18 @@ python -m aeroproof audit --run RUN-...
 
 The gate refuses an approver whose declared tier is below the action's required tier, refuses a second decision on the same action, and records every proposal and decision as a line in `.aeroproof/audit.jsonl`. No action is executed by the system at any tier.
 
-Run the evaluation harness (offline; writes `evals/results/latest.md`):
+Run the evaluation harness (offline; writes `evals/results/latest.md`, `latest.json` and the README badge):
 
 ```bash
 python -m aeroproof eval
 python -m aeroproof eval --fail-under 0.9    # non-zero exit if any suite is below 90 %, as CI runs it
+```
+
+Or watch the whole loop in one go, against a throw-away audit log:
+
+```bash
+bash scripts/demo.sh                           # ingest → run → approve/reject → refused approval → audit
+python scripts/render_demo.py                  # regenerate docs/demo/ (transcript + GIF) from real output
 ```
 
 To answer with Claude instead of returning passages verbatim: `pip install anthropic`, copy `.env.example` to `.env`, set `AEROPROOF_LLM=anthropic` and your `ANTHROPIC_API_KEY`. The system prompt restricts answers to retrieved passages and requires `[S<n>]` citations; the trace records which passages were cited and which were retrieved but unused.
@@ -134,15 +206,19 @@ aeroproof/                 application package
   evaluate                                                            (M3: evaluation harness)
   cli
 evals/retrieval_cases.json  evaluation questions with expected clauses and required facts
-evals/results/             committed results (latest.md / latest.json + dated copies)
+evals/results/             committed results (latest.md / latest.json / badge-eval.json + dated copies)
 .github/workflows/ci.yml   tests + evaluation on every push, Python 3.10 and 3.12
+scripts/demo.sh            scripted run → approve/reject → audit session (throw-away audit log)
+scripts/render_demo.py     regenerates docs/demo/ from the demo's real output
 data/knowledge_base/       synthetic Meridian Air policies (the controlled document store)
 data/synthetic/            flights.csv, passengers.csv
 data/scenarios/            disruption events with expected behaviour (M2 inputs, M3 eval cases)
 data/glossary.json         domain-code aliases used for retrieval expansion
 docs/business-requirements/  BR baseline
-docs/architecture/         one design note per milestone
+docs/architecture/         one design note per milestone + overview.mmd / aeroproof-architecture.svg
+docs/demo/                 transcript.md and aeroproof-demo.gif (generated)
 tests/                     pytest suite (offline)
+CONTRIBUTING.md            ground rules, workflow, how to add cases / scenarios / rules
 ```
 
 The repository is the controlled development workspace for AeroProof AI and will also hold evaluation artefacts, demonstration materials and development decisions as later milestones land.

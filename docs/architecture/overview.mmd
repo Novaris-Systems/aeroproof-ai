@@ -1,0 +1,46 @@
+%% AeroProof AI — component overview (M1–M3). Render: mmdc -i overview.mmd -o aeroproof-architecture.svg -b white
+flowchart TB
+    classDef data fill:#f3f6fa,stroke:#8a97a8,color:#1f2933
+    classDef m1 fill:#e7f1fb,stroke:#2f6fb3,color:#10243d
+    classDef m2 fill:#e9f7ee,stroke:#2e8b57,color:#0f3320
+    classDef m3 fill:#fdf3e2,stroke:#c77d12,color:#3d2600
+    classDef human fill:#fff,stroke:#333,stroke-width:2px,color:#000
+
+    subgraph KB["Synthetic data — fictional carrier Meridian Air (MX)"]
+        direction LR
+        POL["knowledge_base/*.md<br/>9 policy documents"]:::data
+        OPS["flights.csv · passengers.csv<br/>scenarios/*.json"]:::data
+    end
+
+    subgraph M1["M1 — RAG over a controlled document store"]
+        direction TB
+        ING["ingest · chunk by heading<br/>+ glossary expansion"]:::m1
+        IDX[("SQLite index<br/>TF-IDF (Voyage optional)<br/>stable chunk ids")]:::m1
+        RET["retrieve · cosine top-k"]:::m1
+        ANS["answer · extractive (Claude optional)<br/>cites [S&lt;n&gt;] or says 'Not covered'"]:::m1
+        ING --> IDX --> RET --> ANS
+    end
+
+    subgraph M2["M2 — Disruption workflow + human-approval gate"]
+        direction TB
+        WF["run_scenario · 8 steps<br/>policy_rules give tier + clause per action"]:::m2
+        GATE["ApprovalGate<br/>pending → approved / rejected by a human<br/>refuses under-tier, blank identity, second decision"]:::m2
+        LOG[("audit.jsonl · append-only<br/>state replayed from the log<br/>nothing is ever executed")]:::m2
+        WF -- "actions proposed as pending" --> GATE --> LOG
+    end
+
+    subgraph M3["M3 — Evaluation harness · CI on every push · fail-under 0.9"]
+        direction LR
+        EV["retrieval · grounding<br/>policy consistency · workflow"]:::m3
+        RES["evals/results/latest.md<br/>committed, dated"]:::m3
+        EV --> RES
+    end
+
+    HUM(["Human approver<br/>CLI approve / reject<br/>with identity + tier"]):::human
+
+    POL --> ING
+    OPS --> WF
+    RET -- "evidence chunk ids" --> WF
+    HUM --> GATE
+    M1 -. "27 questions" .-> EV
+    M2 -. "3 scenarios · clauses vs policy text" .-> EV
