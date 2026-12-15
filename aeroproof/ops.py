@@ -168,7 +168,7 @@ def verify_signatures(log: AuditLog, registry: ApproverRegistry) -> tuple[bool, 
         ok, why = verify_decision(r, registry)
         if not ok:
             return False, signed, unverified, f"seq {r.get('seq')}: {why}"
-        if why == "signed":
+        if why in {"signed", "sso"}:
             signed += 1
         else:
             unverified += 1

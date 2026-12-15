@@ -23,6 +23,7 @@ An independent initiative by Novaris Systems
 | Identity and operations (approver registry with HMAC-signed decisions, overdue sweep, chain anchoring, approver web page) | M7 | **Done** — tier comes from a registry, never typed on the API; `verify` checks chain + anchors + signatures; `GET /` is the approver page ([architecture](docs/architecture/m7-identity-and-operations.md)) |
 | Deployable stack (TLS via Caddy, separate append-only anchor store, automatic anchoring, compose smoke test in CI) | M8 | **Done** — `docker compose up` → https://localhost/; the api cannot write the anchor store's file, so a rewritten audit log is caught by `verify` ([architecture](docs/architecture/m8-deployable-stack.md)) |
 | Credential lifecycle and security statement (keyed approver credentials with rotation / expiry / revocation, `pip-audit` in CI, Dependabot, `SECURITY.md`) | M9 | **Done** — a leaked key can be retired without invalidating the decisions it signed; `verify` fails any decision timestamped outside its key's validity window ([architecture](docs/architecture/m9-credential-lifecycle.md) · [SECURITY.md](SECURITY.md)) |
+| Gateway identity — the SSO shape (forward-auth headers guarded by a proxy secret, tiers from the registry, decisions recorded as `sso` and signed; mock gateway for dev/CI, drop-in for oauth2-proxy/Authelia) | M10 | **Done** — `CADDYFILE=Caddyfile.sso docker compose --profile sso up`; CI proves a client cannot forge identity ([architecture](docs/architecture/m10-gateway-identity.md)) |
 
 ## Architecture
 
@@ -127,6 +128,11 @@ docker compose up --build            # caddy (TLS) + api + anchor-store, three v
 curl -k https://localhost/health     # remote_anchors.ok must be true
 docker compose exec api cat /app/.aeroproof/approvers.json   # generated secrets — replace before sharing
 AEROPROOF_ANCHOR_URL=http://127.0.0.1:8090 python -m aeroproof anchor    # outside compose: point at any anchor store
+
+# Gateway identity (M10): sign in at the gateway; the API never sees a password or a typed tier
+CADDYFILE=Caddyfile.sso docker compose --profile sso up --build
+docker compose --profile sso logs auth-gateway | grep example.test    # mock passwords, printed once (dev/CI only)
+curl -k https://localhost/whoami -u ruba@example.test:<password>
 ```
 
 Over HTTP a decision needs `Authorization: Bearer <approver_id>:<secret>`; a typed tier is ignored. Decisions made with `--approver/--tier` instead of `--as` are still accepted on the CLI and recorded as `identity: unverified`. See [SECURITY.md](SECURITY.md) for the consolidated threat model and what is still not addressed.
@@ -248,7 +254,8 @@ aeroproof/                 application package
   executors, service                                                  (M6: gated execution, HTTP API)
   identity, ops, static/approver.html                                 (M7: registry, signed decisions, overdue, anchors, UI; M9: key lifecycle)
   anchor_server                                                       (M8: append-only anchor store)
-deploy/Caddyfile, docker-compose.yml                                   (M8: TLS + three-container stack)
+  auth_gateway                                                        (M10: mock forward-auth gateway)
+deploy/Caddyfile, Caddyfile.sso, docker-compose.yml                   (M8/M10: TLS stack; sso profile)
   cli
 evals/retrieval_cases.json  evaluation questions with expected clauses and required facts
 evals/results/             committed results (latest.md / latest.json / badge-eval.json + dated copies)

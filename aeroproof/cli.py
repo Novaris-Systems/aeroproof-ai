@@ -236,6 +236,36 @@ def _cmd_anchor(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_auth_gateway(args: argparse.Namespace) -> int:
+    from .auth_gateway import DEFAULT_USERS_PATH, GatewayUsers, serve
+    from .identity import ApproverRegistry
+
+    path = Path(args.path) if args.path else DEFAULT_USERS_PATH
+    if args.sub == "init":
+        reg = ApproverRegistry()
+        emails = {a.email: a.name for a in (reg.get(i) for i in reg.ids()) if a.email} if reg.available else {}
+        if not emails:
+            print("error: registry has no approvers with emails; run 'approvers init' first", file=sys.stderr)
+            return 2
+        try:
+            plain = GatewayUsers.write_template(path, emails, overwrite=args.force)
+        except FileExistsError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"Wrote mock gateway users: {path}")
+        print("Passwords (shown once; dev/CI only):")
+        for e, pw in plain.items():
+            print(f"  {e:<28} {pw}")
+        return 0
+    server = serve(args.host, args.port, path)
+    print(f"mock auth gateway on http://{args.host}:{args.port}  (GET /verify with Basic auth → X-Forwarded-* headers)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def _cmd_anchor_server(args: argparse.Namespace) -> int:
     from .anchor_server import serve
 
@@ -425,6 +455,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--audit", default=None)
     p.add_argument("--anchors", default=None)
     p.set_defaults(fn=_cmd_anchor)
+
+    p = sub.add_parser("auth-gateway", help="mock forward-auth gateway for dev/CI (init | serve)")
+    p.add_argument("sub", choices=["init", "serve"])
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8091)
+    p.add_argument("--path", default=None, help="users file (default .aeroproof/gateway-users.json)")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(fn=_cmd_auth_gateway)
 
     p = sub.add_parser("anchor-server", help="run the append-only anchor store (separate process/container)")
     p.add_argument("--host", default="0.0.0.0")
