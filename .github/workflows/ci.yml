@@ -109,7 +109,7 @@ jobs:
           RUNID=$(python3 -c "import json;print(json.load(open('run.json'))['run_id'])")
           curl -sk -u "ruba@example.test:$PW" -X POST https://localhost/actions/$AID/approve -H 'Content-Type: application/json' -d '{"comment":"sso ci"}' | tee approve.json; grep -q '"status":"approved"' approve.json
           code=$(curl -sk -u "ruba@example.test:$PW" -o exec.json -w '%{http_code}' -X POST https://localhost/actions/$AID/execute -H 'Content-Type: application/json' -d '{"operator":"ci"}'); cat exec.json; test "$code" = "201"
-          curl -sk -u "ruba@example.test:$PW" "https://localhost/audit?run_id=$RUNID" -o audit.json; grep -q '"identity":"sso"' audit.json
+          curl -sk -u "ruba@example.test:$PW" "https://localhost/audit?run_id=$RUNID" -o audit.json -w '%{http_code}\n'; head -c 1500 audit.json; echo; grep -q '"identity":"sso"' audit.json
           curl -sk -u "ruba@example.test:$PW" https://localhost/audit/verify | tee verify.json; grep -q '"ok":true' verify.json
       - name: Logs on failure
         if: failure()
