@@ -22,6 +22,7 @@ An independent initiative by Novaris Systems
 | Governed execution layer (simulated executors behind the gate, hash-chained audit log, HTTP API, container) | M6 | **Done** — `execute` runs only approved actions, once; `verify` detects edits/deletions/reordering; `serve` exposes the same gate over HTTP; Docker image built and smoke-tested in CI ([architecture](docs/architecture/m6-execution-layer.md)) |
 | Identity and operations (approver registry with HMAC-signed decisions, overdue sweep, chain anchoring, approver web page) | M7 | **Done** — tier comes from a registry, never typed on the API; `verify` checks chain + anchors + signatures; `GET /` is the approver page ([architecture](docs/architecture/m7-identity-and-operations.md)) |
 | Deployable stack (TLS via Caddy, separate append-only anchor store, automatic anchoring, compose smoke test in CI) | M8 | **Done** — `docker compose up` → https://localhost/; the api cannot write the anchor store's file, so a rewritten audit log is caught by `verify` ([architecture](docs/architecture/m8-deployable-stack.md)) |
+| Credential lifecycle and security statement (keyed approver credentials with rotation / expiry / revocation, `pip-audit` in CI, Dependabot, `SECURITY.md`) | M9 | **Done** — a leaked key can be retired without invalidating the decisions it signed; `verify` fails any decision timestamped outside its key's validity window ([architecture](docs/architecture/m9-credential-lifecycle.md) · [SECURITY.md](SECURITY.md)) |
 
 ## Architecture
 
@@ -110,6 +111,9 @@ Executors are simulated: they write to `.aeroproof/simulated_systems.jsonl`, nev
 ```bash
 python -m aeroproof approvers init                    # writes .aeroproof/approvers.json with fresh secrets (git-ignored)
 AEROPROOF_APPROVER_SECRET=... python -m aeroproof approve <id> --as duty --comment "agreed"   # signed; tier from registry
+python -m aeroproof approvers rotate duty --grace-hours 24   # M9: new key, old one expires after the grace window
+python -m aeroproof approvers revoke duty --key k1           # M9: immediate; decisions it signed before stay valid
+python -m aeroproof approvers list                           # keys and their status per approver
 python -m aeroproof overdue                           # flag actions past their tier's time limit (MX-GV-001 §5)
 python -m aeroproof anchor                            # record the chain head outside the log
 python -m aeroproof verify                            # chain + anchors + signatures
@@ -125,7 +129,7 @@ docker compose exec api cat /app/.aeroproof/approvers.json   # generated secrets
 AEROPROOF_ANCHOR_URL=http://127.0.0.1:8090 python -m aeroproof anchor    # outside compose: point at any anchor store
 ```
 
-Over HTTP a decision needs `Authorization: Bearer <approver_id>:<secret>`; a typed tier is ignored. Decisions made with `--approver/--tier` instead of `--as` are still accepted on the CLI and recorded as `identity: unverified`. See [the M7 note](docs/architecture/m7-identity-and-operations.md) for the threat model and what is still not addressed.
+Over HTTP a decision needs `Authorization: Bearer <approver_id>:<secret>`; a typed tier is ignored. Decisions made with `--approver/--tier` instead of `--as` are still accepted on the CLI and recorded as `identity: unverified`. See [SECURITY.md](SECURITY.md) for the consolidated threat model and what is still not addressed.
 
 ## Quick start
 
@@ -242,7 +246,7 @@ aeroproof/                 application package
   data, policy_rules, workflow, approvals, audit                      (M2: workflow + gate)
   evaluate                                                            (M3: evaluation harness)
   executors, service                                                  (M6: gated execution, HTTP API)
-  identity, ops, static/approver.html                                 (M7: registry, signed decisions, overdue, anchors, UI)
+  identity, ops, static/approver.html                                 (M7: registry, signed decisions, overdue, anchors, UI; M9: key lifecycle)
   anchor_server                                                       (M8: append-only anchor store)
 deploy/Caddyfile, docker-compose.yml                                   (M8: TLS + three-container stack)
   cli
@@ -260,6 +264,7 @@ docs/architecture/         one design note per milestone + overview.mmd / aeropr
 docs/demo/                 transcript.md and aeroproof-demo.gif (generated)
 tests/                     pytest suite (offline)
 CONTRIBUTING.md            ground rules, workflow, how to add cases / scenarios / rules
+SECURITY.md                threat model (what the gate defends against, what it does not), reporting
 ```
 
 The repository is the controlled development workspace for AeroProof AI and will also hold evaluation artefacts, demonstration materials and development decisions as later milestones land.

@@ -46,7 +46,7 @@ What separates this prototype from something an enterprise could run. Each item 
 | Area | Current state | Needed for production |
 |---|---|---|
 | Execution | **M6:** simulated executors run only `approved` actions, once (idempotency key = action id), and audit what they did; nothing real is called | Real executors with retries and compensating actions; the gate as a hard dependency of every executor |
-| Identity and authorisation | **M7:** approver registry; tier from the registry; HMAC-signed decisions; API requires a credential; typed CLI decisions labelled `unverified` | SSO/OIDC, secret rotation and expiry, TLS termination |
+| Identity and authorisation | **M7:** approver registry; tier from the registry; HMAC-signed decisions; API requires a credential; typed CLI decisions labelled `unverified`. **M9:** keyed credentials with rotation, expiry and revocation; history keeps verifying | SSO/OIDC, secrets manager, lockout after failed attempts |
 | Audit log | **M6–M8:** hash chain, decision signatures, automatic anchoring to a separate append-only anchor-store container; `verify` checks local and remote anchors | WORM-backed store (S3 object lock), retention policy, export for regulators |
 | Secrets | `.env` on the operator's machine | Vault or cloud secret manager; no keys in process environment for long-running services |
 | Retrieval | TF-IDF, full scan, single SQLite file | Dense embeddings, ANN index, ingestion pipeline with document versioning and access control per document |
@@ -54,7 +54,7 @@ What separates this prototype from something an enterprise could run. Each item 
 | Observability | CLI output and the audit log | Structured logs, traces per run, metrics on approval latency and overdue actions, alerting |
 | Deployment | **M6–M8:** compose stack with Caddy TLS termination, api, anchor-store; health checks; CI brings it up and exercises it over HTTPS | Orchestration beyond one host, real certificate, rate limiter plugin |
 | Data | Synthetic CSV extract | Connectors to operational systems, PII handling, data-retention rules |
-| Security review | None | Threat model, dependency scanning, penetration test before any client data |
+| Security review | **M9:** author's threat model in `SECURITY.md`; `pip-audit --strict` in CI; Dependabot | External review and penetration test before any client data |
 
 ## Next
 

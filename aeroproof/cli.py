@@ -183,9 +183,27 @@ def _cmd_approvers(args: argparse.Namespace) -> int:
     if not reg.available:
         print(f"No registry at {path}. Create one: python -m aeroproof approvers init")
         return 1
+    try:
+        if args.sub == "rotate":
+            from datetime import timedelta
+            key = reg.rotate(args.id, grace=timedelta(hours=args.grace_hours))
+            print(f"New key {key.kid} for {args.id} (shown once; give it to the approver):\n  {key.secret}")
+            print(f"Previously active keys expire in {args.grace_hours} h; decisions they signed stay valid.")
+            return 0
+        if args.sub == "revoke":
+            key = reg.revoke(args.id, args.key)
+            print(f"Revoked key {key.kid} for {args.id} at {key.revoked}. Decisions it signed before then stay valid.")
+            return 0
+    except IdentityError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    from .identity import _now
+    now = _now()
     for aid in reg.ids():
-        a = reg.get(aid)
-        print(f"  {aid:<10} Tier {a.tier}  {a.name}")
+        name, tier = reg._names[aid]
+        keys = ", ".join(f"{k.kid}:{k.status_at(now)}" + (f" until {k.expires[:16]}" if k.expires and k.status_at(now) == "active" else "")
+                         for k in reg.keys(aid))
+        print(f"  {aid:<10} Tier {tier}  {name:<24} keys: {keys}")
     return 0
 
 
@@ -390,8 +408,11 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=_cmd_verify)
 
     # ---- M7: identity + operations ----
-    p = sub.add_parser("approvers", help="manage the approver registry (init | list)")
-    p.add_argument("sub", choices=["init", "list"])
+    p = sub.add_parser("approvers", help="manage the approver registry (init | list | rotate | revoke)")
+    p.add_argument("sub", choices=["init", "list", "rotate", "revoke"])
+    p.add_argument("id", nargs="?", default=None, help="approver id (rotate / revoke)")
+    p.add_argument("--key", default=None, help="key id to revoke (revoke)")
+    p.add_argument("--grace-hours", type=float, default=24.0, help="rotate: hours until the old key expires (0 = at once)")
     p.add_argument("--path", default=None)
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=_cmd_approvers)

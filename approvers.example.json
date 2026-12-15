@@ -1,7 +1,7 @@
 {
-  "_comment": "Template for the AeroProof AI approver registry. Copy to .aeroproof/approvers.json (git-ignored) or run: python -m aeroproof approvers init — which writes fresh random secrets. Tiers follow MX-GV-001 §2. Never commit real secrets.",
-  "ruba":   {"name": "Ruba Anwar",             "tier": 3, "secret": "replace-me"},
-  "opsdir": {"name": "Operations Director",    "tier": 2, "secret": "replace-me"},
-  "duty":   {"name": "Duty Manager",           "tier": 1, "secret": "replace-me"},
-  "agent":  {"name": "Customer Service Agent", "tier": 0, "secret": "replace-me"}
+  "_comment": "Template for the AeroProof AI approver registry. Copy to .aeroproof/approvers.json (git-ignored) or run: python -m aeroproof approvers init — which writes fresh random secrets. Tiers follow MX-GV-001 §2. Each approver holds a list of keys; rotate with `approvers rotate <id>`, revoke with `approvers revoke <id> --key <kid>`. Never commit real secrets.",
+  "ruba":   {"name": "Ruba Anwar",             "tier": 3, "keys": [{"kid": "k1", "secret": "replace-me", "created": "2026-12-16T00:00:00+00:00", "expires": null, "revoked": null}]},
+  "opsdir": {"name": "Operations Director",    "tier": 2, "keys": [{"kid": "k1", "secret": "replace-me", "created": "2026-12-16T00:00:00+00:00", "expires": null, "revoked": null}]},
+  "duty":   {"name": "Duty Manager",           "tier": 1, "keys": [{"kid": "k1", "secret": "replace-me", "created": "2026-12-16T00:00:00+00:00", "expires": null, "revoked": null}]},
+  "agent":  {"name": "Customer Service Agent", "tier": 0, "keys": [{"kid": "k1", "secret": "replace-me", "created": "2026-12-16T00:00:00+00:00", "expires": null, "revoked": null}]}
 }

@@ -25,7 +25,7 @@ After M6 the gate blocked execution, but it still trusted a typed tier. Four gap
 | Rewrite the entire log consistently | anchors (head at seq N no longer matches) — provided the anchor was stored outside the writer's reach |
 | Claim a tier one does not hold | registry: tier is never typed on the API; CLI typed mode is labelled `unverified` |
 | Reuse a signature on another action | payload includes action id, run id and timestamp |
-| Steal a secret | **not addressed**: shared secrets, no rotation, no expiry, no TLS inside the prototype. Run behind TLS; SSO/OIDC and a secrets manager stay on the gap list |
+| Steal a secret | **partly addressed later**: M8 adds TLS; M9 adds rotation, expiry and revocation ([note](m9-credential-lifecycle.md)) so a leaked key can be retired without invalidating history. Still shared secrets in a file; SSO/OIDC and a secrets manager stay on the gap list |
 
 ## Results
 
