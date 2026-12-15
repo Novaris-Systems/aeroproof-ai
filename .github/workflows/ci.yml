@@ -30,3 +30,17 @@ jobs:
         with:
           name: eval-results-py${{ matrix.python-version }}
           path: evals/ci-results/
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: test-and-eval
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t aeroproof-ai:ci .
+      - name: Smoke-test the API in the container
+        run: |
+          docker run -d --rm -p 8080:8080 --name aeroproof aeroproof-ai:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8080/health | grep -q '"status":"ok"'
+          docker stop aeroproof
