@@ -43,7 +43,7 @@ from .config import get_settings
 from .data import list_scenarios, load_scenario
 from .executors import ExecutionError, SimulatedExecutor
 from .identity import ApproverRegistry, IdentityError
-from .ops import anchor as _anchor, overdue_ids, sweep_overdue, verify_anchors, verify_signatures
+from .ops import RemoteAnchorSink, anchor as _anchor, anchor_if_changed, overdue_ids, sweep_overdue, verify_anchors, verify_remote_anchors, verify_signatures
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -53,11 +53,12 @@ def _err(status: int, message: str) -> JSONResponse:
 
 
 def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = None,
-               sweep_seconds: int = 60) -> Starlette:
+               sweep_seconds: int = 60, anchor_seconds: int = 300, sink: RemoteAnchorSink | None = None) -> Starlette:
     log = log or AuditLog()
     gate = ApprovalGate(log)
     executor = SimulatedExecutor(log)
     registry = registry or ApproverRegistry()
+    sink = sink or RemoteAnchorSink.from_env()
 
     def _credential(request: Request):
         """Authorization: Bearer <approver_id>:<secret>. The API never accepts a typed tier."""
@@ -79,10 +80,15 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
         v = log.verify()
         ok_a, n_a, _ = verify_anchors(log)
         ok_s, n_s, n_u, _ = verify_signatures(log, registry)
+        remote = None
+        if sink is not None:
+            ok_r, n_r, why_r = verify_remote_anchors(log, sink)
+            remote = {"ok": ok_r, "anchors": n_r, "reason": why_r, "url": sink.base_url}
         return JSONResponse({"status": "ok", "version": __version__, "mode": "public prototype — simulated executors",
                              "registry": registry.available,
-                             "audit": {"ok": v.ok and ok_a and ok_s, "records": v.total, "chained": v.chained, "head": v.head,
-                                       "anchors": n_a, "signed_decisions": n_s, "unverified_decisions": n_u}})
+                             "audit": {"ok": v.ok and ok_a and ok_s and (remote is None or remote["ok"]), "records": v.total,
+                                       "chained": v.chained, "head": v.head, "anchors": n_a,
+                                       "signed_decisions": n_s, "unverified_decisions": n_u, "remote_anchors": remote}})
 
     async def scenarios(_: Request):
         out = []
@@ -159,8 +165,13 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
         v = log.verify()
         ok_a, n_a, why_a = verify_anchors(log)
         ok_s, n_s, n_u, why_s = verify_signatures(log, registry)
-        ok = v.ok and ok_a and ok_s
+        remote = None
+        if sink is not None:
+            ok_r, n_r, why_r = verify_remote_anchors(log, sink)
+            remote = {"ok": ok_r, "count": n_r, "reason": why_r}
+        ok = v.ok and ok_a and ok_s and (remote is None or remote["ok"])
         return JSONResponse({"ok": ok, "chain": v.__dict__, "anchors": {"ok": ok_a, "count": n_a, "reason": why_a},
+                             "remote_anchors": remote,
                              "signatures": {"ok": ok_s, "signed": n_s, "unverified": n_u, "reason": why_s}},
                             status_code=200 if ok else 409)
 
@@ -170,10 +181,10 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
         except IdentityError as exc:
             return _err(401, str(exc))
         try:
-            a = _anchor(log)
+            a = _anchor(log, sink=sink)
         except RuntimeError as exc:
             return _err(409, str(exc))
-        return JSONResponse(a.__dict__, status_code=201)
+        return JSONResponse({**a.__dict__, "remote": sink is not None}, status_code=201)
 
     async def do_sweep(_: Request):
         flagged = sweep_overdue(log)
@@ -185,11 +196,21 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
             with contextlib.suppress(Exception):
                 sweep_overdue(log)
 
+    async def _anchorer():
+        while True:
+            await asyncio.sleep(anchor_seconds)
+            with contextlib.suppress(Exception):
+                anchor_if_changed(log, sink=sink)
+
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        task = asyncio.create_task(_sweeper()) if sweep_seconds > 0 else None
+        tasks = []
+        if sweep_seconds > 0:
+            tasks.append(asyncio.create_task(_sweeper()))
+        if anchor_seconds > 0:
+            tasks.append(asyncio.create_task(_anchorer()))
         yield
-        if task:
+        for task in tasks:
             task.cancel()
 
     return Starlette(lifespan=lifespan, routes=[

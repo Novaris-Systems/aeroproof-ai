@@ -47,12 +47,12 @@ What separates this prototype from something an enterprise could run. Each item 
 |---|---|---|
 | Execution | **M6:** simulated executors run only `approved` actions, once (idempotency key = action id), and audit what they did; nothing real is called | Real executors with retries and compensating actions; the gate as a hard dependency of every executor |
 | Identity and authorisation | **M7:** approver registry; tier from the registry; HMAC-signed decisions; API requires a credential; typed CLI decisions labelled `unverified` | SSO/OIDC, secret rotation and expiry, TLS termination |
-| Audit log | **M6/M7:** hash chain + anchors (`anchor` / `verify`) + decision signatures; a rebuilt chain is caught when an anchor was kept outside the log | Automatic anchoring to WORM storage, retention policy, export for regulators |
+| Audit log | **M6–M8:** hash chain, decision signatures, automatic anchoring to a separate append-only anchor-store container; `verify` checks local and remote anchors | WORM-backed store (S3 object lock), retention policy, export for regulators |
 | Secrets | `.env` on the operator's machine | Vault or cloud secret manager; no keys in process environment for long-running services |
 | Retrieval | TF-IDF, full scan, single SQLite file | Dense embeddings, ANN index, ingestion pipeline with document versioning and access control per document |
 | LLM path | Request/response handling unit-tested; live call unverified; injection suite prepared, unrun | Verified against the harness (M5); injection results acted on; rate limits and cost controls |
 | Observability | CLI output and the audit log | Structured logs, traces per run, metrics on approval latency and overdue actions, alerting |
-| Deployment | **M6/M7:** Dockerfile, HTTP API, `/health`, background overdue sweep, approver page at `/` | Orchestration, TLS, rate limits |
+| Deployment | **M6–M8:** compose stack with Caddy TLS termination, api, anchor-store; health checks; CI brings it up and exercises it over HTTPS | Orchestration beyond one host, real certificate, rate limiter plugin |
 | Data | Synthetic CSV extract | Connectors to operational systems, PII handling, data-retention rules |
 | Security review | None | Threat model, dependency scanning, penetration test before any client data |
 

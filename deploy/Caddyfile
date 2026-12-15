@@ -1,0 +1,34 @@
+# TLS termination in front of the AeroProof API.
+# `tls internal` issues a locally-trusted certificate from Caddy's own CA — right for a
+# prototype on a laptop or a CI runner. For a real hostname replace the site address with
+# the domain and delete the `tls internal` line; Caddy then obtains a public certificate.
+{
+	admin off
+}
+
+https://localhost, https://aeroproof.local {
+	tls internal
+	encode gzip
+
+	# A few basic hardening headers; the API itself still has no SSO.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# Simple per-IP rate limit on decisions (Caddy's request_body limit as a floor;
+	# a proper limiter is a plugin and stays on the gap list).
+	request_body {
+		max_size 64KB
+	}
+
+	reverse_proxy api:8080
+}
+
+# Plain HTTP redirects to HTTPS.
+http://localhost, http://aeroproof.local {
+	redir https://{host}{uri} permanent
+}

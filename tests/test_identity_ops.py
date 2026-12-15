@@ -109,7 +109,7 @@ def test_anchor_and_rewrite_detection(tmp_path):
     an = anchor(log, tmp_path / "anchors.jsonl")
     assert an.seq == 2 and an.head == log.verify().head
     log.append("e", i=3)
-    assert verify_anchors(log, tmp_path / "anchors.jsonl") == (True, 1, "1 anchor(s) match")
+    assert verify_anchors(log, tmp_path / "anchors.jsonl") == (True, 1, "1 local anchor(s) match")
     # rewrite history: rebuild a consistent chain with different content
     fresh = AuditLog(tmp_path / "b.jsonl")
     for i in range(4):
@@ -122,3 +122,90 @@ def test_anchor_and_rewrite_detection(tmp_path):
         lines = (tmp_path / "a.jsonl").read_text().splitlines()
         (tmp_path / "a.jsonl").write_text("\n".join(lines[:1] + lines[2:]) + "\n")
         anchor(log, tmp_path / "anchors.jsonl")
+
+
+# ---------------------------------------------------------------- M8: anchor store
+import socket
+import threading
+import urllib.error
+import urllib.request
+
+from aeroproof.anchor_server import AnchorStore, serve
+from aeroproof.ops import RemoteAnchorSink, anchor_if_changed, verify_remote_anchors
+
+
+@pytest.fixture
+def anchor_store(tmp_path):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = serve("127.0.0.1", port, tmp_path / "store.jsonl", token="t0k")
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{port}", tmp_path / "store.jsonl"
+    server.shutdown()
+
+
+def test_anchor_store_is_append_only_and_token_guarded(anchor_store, tmp_path):
+    url, store_path = anchor_store
+    log = AuditLog(tmp_path / "a.jsonl")
+    for i in range(3):
+        log.append("e", i=i)
+    with pytest.raises(RuntimeError, match="401"):
+        anchor(log, tmp_path / "anchors.jsonl", sink=RemoteAnchorSink(url, "wrong"))
+    assert not (tmp_path / "anchors.jsonl").exists()  # local not written when the store refused
+    sink = RemoteAnchorSink(url, "t0k")
+    a = anchor(log, tmp_path / "anchors.jsonl", sink=sink)
+    assert sink.list() == [{"ts": a.ts, "seq": 2, "head": a.head}]
+    # same seq, same head → accepted idempotently; different head → conflict
+    assert sink.put(a)["status"] == 200
+    with pytest.raises(RuntimeError, match="409"):
+        sink.put(type(a)(a.ts, a.seq, "0" * 64))
+    assert len(store_path.read_text().splitlines()) == 1
+    # DELETE is refused
+    req = urllib.request.Request(url + "/anchors/2", method="DELETE")
+    try:
+        urllib.request.urlopen(req)
+    except urllib.error.HTTPError as e:
+        assert e.code == 405
+    assert verify_remote_anchors(log, sink) == (True, 1, "1 remote anchor(s) match")
+
+
+def test_remote_anchor_catches_rewrite_even_if_local_anchors_are_replaced(anchor_store, tmp_path):
+    url, _ = anchor_store
+    sink = RemoteAnchorSink(url, "t0k")
+    log = AuditLog(tmp_path / "a.jsonl")
+    for i in range(3):
+        log.append("e", i=i)
+    anchor(log, tmp_path / "anchors.jsonl", sink=sink)
+    # attacker rewrites the log AND the local anchors file consistently
+    fresh = AuditLog(tmp_path / "b.jsonl")
+    for i in range(3):
+        fresh.append("e", i=i * 7)
+    (tmp_path / "a.jsonl").write_text((tmp_path / "b.jsonl").read_text())
+    (tmp_path / "anchors.jsonl").unlink()
+    anchor(log, tmp_path / "anchors.jsonl")  # local-only re-anchor of the forged chain
+    assert verify_anchors(log, tmp_path / "anchors.jsonl")[0] is True  # local check fooled
+    ok, n, why = verify_remote_anchors(log, sink)
+    assert not ok and "rewritten" in why  # remote store still holds the real head
+
+
+def test_anchor_if_changed_only_when_chain_grows(anchor_store, tmp_path):
+    url, _ = anchor_store
+    sink = RemoteAnchorSink(url, "t0k")
+    log = AuditLog(tmp_path / "a.jsonl")
+    assert anchor_if_changed(log, tmp_path / "anchors.jsonl", sink) is None  # empty log
+    log.append("e")
+    a1 = anchor_if_changed(log, tmp_path / "anchors.jsonl", sink)
+    assert a1 is not None and a1.seq == 0
+    assert anchor_if_changed(log, tmp_path / "anchors.jsonl", sink) is None  # unchanged
+    log.append("e")
+    assert anchor_if_changed(log, tmp_path / "anchors.jsonl", sink).seq == 1
+    assert len(sink.list()) == 2
+
+
+def test_unreachable_store_is_a_verification_failure(tmp_path):
+    log = AuditLog(tmp_path / "a.jsonl")
+    log.append("e")
+    ok, n, why = verify_remote_anchors(log, RemoteAnchorSink("http://127.0.0.1:9", "x", timeout=0.5))
+    assert not ok and "unreachable" in why
