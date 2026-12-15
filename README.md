@@ -21,6 +21,7 @@ An independent initiative by Novaris Systems
 | Anthropic-path verification (results committed as a separate dated file) | M5 | **Prepared, not run** — request/response handling unit-tested against a fake client; prompt-injection suite ready; `python -m aeroproof eval --llm anthropic` writes `latest-anthropic.*`. The live run needs an `ANTHROPIC_API_KEY` on the owner's machine; [procedure](docs/architecture/m5-anthropic-verification.md) |
 | Governed execution layer (simulated executors behind the gate, hash-chained audit log, HTTP API, container) | M6 | **Done** — `execute` runs only approved actions, once; `verify` detects edits/deletions/reordering; `serve` exposes the same gate over HTTP; Docker image built and smoke-tested in CI ([architecture](docs/architecture/m6-execution-layer.md)) |
 | Identity and operations (approver registry with HMAC-signed decisions, overdue sweep, chain anchoring, approver web page) | M7 | **Done** — tier comes from a registry, never typed on the API; `verify` checks chain + anchors + signatures; `GET /` is the approver page ([architecture](docs/architecture/m7-identity-and-operations.md)) |
+| Deployable stack (TLS via Caddy, separate append-only anchor store, automatic anchoring, compose smoke test in CI) | M8 | **Done** — `docker compose up` → https://localhost/; the api cannot write the anchor store's file, so a rewritten audit log is caught by `verify` ([architecture](docs/architecture/m8-deployable-stack.md)) |
 
 ## Architecture
 
@@ -113,6 +114,15 @@ python -m aeroproof overdue                           # flag actions past their 
 python -m aeroproof anchor                            # record the chain head outside the log
 python -m aeroproof verify                            # chain + anchors + signatures
 python -m aeroproof serve                             # then open http://127.0.0.1:8080/  (approver page)
+```
+
+## Full stack (M8)
+
+```bash
+docker compose up --build            # caddy (TLS) + api + anchor-store, three volumes
+curl -k https://localhost/health     # remote_anchors.ok must be true
+docker compose exec api cat /app/.aeroproof/approvers.json   # generated secrets — replace before sharing
+AEROPROOF_ANCHOR_URL=http://127.0.0.1:8090 python -m aeroproof anchor    # outside compose: point at any anchor store
 ```
 
 Over HTTP a decision needs `Authorization: Bearer <approver_id>:<secret>`; a typed tier is ignored. Decisions made with `--approver/--tier` instead of `--as` are still accepted on the CLI and recorded as `identity: unverified`. See [the M7 note](docs/architecture/m7-identity-and-operations.md) for the threat model and what is still not addressed.
@@ -233,6 +243,8 @@ aeroproof/                 application package
   evaluate                                                            (M3: evaluation harness)
   executors, service                                                  (M6: gated execution, HTTP API)
   identity, ops, static/approver.html                                 (M7: registry, signed decisions, overdue, anchors, UI)
+  anchor_server                                                       (M8: append-only anchor store)
+deploy/Caddyfile, docker-compose.yml                                   (M8: TLS + three-container stack)
   cli
 evals/retrieval_cases.json  evaluation questions with expected clauses and required facts
 evals/results/             committed results (latest.md / latest.json / badge-eval.json + dated copies)

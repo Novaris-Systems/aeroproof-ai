@@ -202,15 +202,31 @@ def _cmd_overdue(args: argparse.Namespace) -> int:
 
 
 def _cmd_anchor(args: argparse.Namespace) -> int:
-    from .ops import anchor
+    from .ops import RemoteAnchorSink, anchor
 
+    sink = RemoteAnchorSink.from_env()
     try:
-        a = anchor(_audit_log(args), Path(args.anchors) if args.anchors else None)
+        a = anchor(_audit_log(args), Path(args.anchors) if args.anchors else None, sink=sink)
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 6
     print(f"anchored seq {a.seq} head {a.head} at {a.ts}")
-    print("Copy this line somewhere the log writer cannot change (ticket, email, WORM bucket).")
+    if sink:
+        print(f"stored in anchor store {sink.base_url}")
+    else:
+        print("No AEROPROOF_ANCHOR_URL set: copy this line somewhere the log writer cannot change (ticket, email, WORM bucket).")
+    return 0
+
+
+def _cmd_anchor_server(args: argparse.Namespace) -> int:
+    from .anchor_server import serve
+
+    server = serve(args.host, args.port, Path(args.path) if args.path else None)
+    print(f"anchor store listening on http://{args.host}:{args.port}  (append-only; PUT /anchors/<seq>, GET /anchors)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
     return 0
 
 
@@ -249,7 +265,7 @@ def _cmd_execute(args: argparse.Namespace) -> int:
 
 def _cmd_verify(args: argparse.Namespace) -> int:
     from .identity import ApproverRegistry
-    from .ops import verify_anchors, verify_signatures
+    from .ops import RemoteAnchorSink, verify_anchors, verify_remote_anchors, verify_signatures
 
     log = _audit_log(args)
     v = log.verify()
@@ -259,9 +275,14 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         print(f"           first break at seq {v.first_break}")
     ok_a, n_a, why_a = verify_anchors(log, Path(args.anchors) if args.anchors else None)
     print(f"anchors    {'OK' if ok_a else 'BROKEN'}: {why_a}")
+    ok_r = True
+    sink = RemoteAnchorSink.from_env()
+    if sink is not None:
+        ok_r, n_r, why_r = verify_remote_anchors(log, sink)
+        print(f"remote     {'OK' if ok_r else 'BROKEN'}: {why_r} ({sink.base_url})")
     ok_s, n_s, n_u, why_s = verify_signatures(log, ApproverRegistry())
     print(f"signatures {'OK' if ok_s else 'BROKEN'}: {why_s}")
-    return 0 if (v.ok and ok_a and ok_s) else 6
+    return 0 if (v.ok and ok_a and ok_r and ok_s) else 6
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
@@ -379,10 +400,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--audit", default=None)
     p.set_defaults(fn=_cmd_overdue)
 
-    p = sub.add_parser("anchor", help="record the audit chain head outside the log")
+    p = sub.add_parser("anchor", help="record the audit chain head outside the log (and in the anchor store if AEROPROOF_ANCHOR_URL is set)")
     p.add_argument("--audit", default=None)
     p.add_argument("--anchors", default=None)
     p.set_defaults(fn=_cmd_anchor)
+
+    p = sub.add_parser("anchor-server", help="run the append-only anchor store (separate process/container)")
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8090)
+    p.add_argument("--path", default=None, help="store file (default .aeroproof/anchor-store.jsonl)")
+    p.set_defaults(fn=_cmd_anchor_server)
 
     p = sub.add_parser("serve", help="run the HTTP API (requires uvicorn + starlette)")
     p.add_argument("--host", default="127.0.0.1")
