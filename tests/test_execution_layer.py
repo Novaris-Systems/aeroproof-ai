@@ -145,9 +145,14 @@ def api(settings, tmp_path_factory, request):
     import os
 
     os.environ["AEROPROOF_DB_PATH"] = str(settings.db_path)
-    log = AuditLog(tmp_path_factory.mktemp("api") / "audit.jsonl")
+    from aeroproof.identity import ApproverRegistry
+
+    d = tmp_path_factory.mktemp("api")
+    log = AuditLog(d / "audit.jsonl")
+    ApproverRegistry.write_template(d / "approvers.json")
+    registry = ApproverRegistry(d / "approvers.json")
     port = _free_port()
-    server = uvicorn.Server(uvicorn.Config(create_app(log), host="127.0.0.1", port=port, log_level="error"))
+    server = uvicorn.Server(uvicorn.Config(create_app(log, registry, sweep_seconds=0), host="127.0.0.1", port=port, log_level="error"))
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
     for _ in range(50):
@@ -156,15 +161,17 @@ def api(settings, tmp_path_factory, request):
             break
         except Exception:
             time.sleep(0.1)
-    yield f"http://127.0.0.1:{port}", log
+    yield f"http://127.0.0.1:{port}", log, registry
     server.should_exit = True
     t.join(timeout=5)
 
 
-def _call(base, path, body=None, method=None):
+def _call(base, path, body=None, method=None, auth=None):
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(base + path, data=data, method=method or ("POST" if data else "GET"),
-                                 headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if auth:
+        headers["Authorization"] = f"Bearer {auth}"
+    req = urllib.request.Request(base + path, data=data, method=method or ("POST" if data else "GET"), headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read())
@@ -173,7 +180,9 @@ def _call(base, path, body=None, method=None):
 
 
 def test_api_end_to_end(api):
-    base, log = api
+    base, log, reg = api
+    ruba = f"ruba:{reg.get('ruba').secret}"
+    agent = f"agent:{reg.get('agent').secret}"
     st, h = _call(base, "/health")
     assert st == 200 and h["status"] == "ok" and h["audit"]["ok"]
 
@@ -195,12 +204,17 @@ def test_api_end_to_end(api):
     st, err = _call(base, f"/actions/{care}/execute", {"operator": "ops"})
     assert st == 409 and "not 'approved'" in err["error"]
 
-    # under-tier approval refused
-    st, err = _call(base, f"/actions/{care}/approve", {"approver": "Ruba", "tier": 0})
+    # no credential / bad credential / typed tier is ignored
+    st, err = _call(base, f"/actions/{care}/approve", {"tier": 3})
+    assert st == 401
+    st, err = _call(base, f"/actions/{care}/approve", {}, auth="duty:wrong")
+    assert st == 401 and "bad credential" in err["error"]
+    # agent is Tier 0 in the registry; the care action is escalated to Tier 1 → refused even if a tier is typed
+    st, err = _call(base, f"/actions/{care}/approve", {"tier": 3}, auth=agent)
     assert st == 409 and "requires Tier" in err["error"]
 
-    st, a = _call(base, f"/actions/{care}/approve", {"approver": "Ruba", "tier": 3, "comment": "ok"})
-    assert st == 200 and a["status"] == "approved"
+    st, a = _call(base, f"/actions/{care}/approve", {"comment": "ok"}, auth=ruba)
+    assert st == 200 and a["status"] == "approved" and a["approver"] == "Ruba Anwar" and a["approver_tier"] == 3
 
     st, ex = _call(base, f"/actions/{care}/execute", {"operator": "ops"})
     assert st == 201 and ex["already_executed"] is False
@@ -211,6 +225,19 @@ def test_api_end_to_end(api):
     assert st == 200 and one["executed"] is True
 
     st, v = _call(base, "/audit/verify")
-    assert st == 200 and v["ok"] and v["chained"] >= 10
+    assert st == 200 and v["ok"] and v["chain"]["chained"] >= 10 and v["signatures"]["signed"] == 1
+
+    st, an = _call(base, "/audit/anchor", {}, auth=ruba)
+    assert st == 201 and an["head"] == v["chain"]["head"]
+    st, _ = _call(base, "/audit/anchor", {})
+    assert st == 401
+    st, ov = _call(base, "/actions/overdue")
+    assert st == 200 and ov == []
+    st, h = _call(base, "/health")
+    assert h["audit"]["anchors"] == 1 and h["audit"]["signed_decisions"] == 1
+
+    req = urllib.request.Request(base + "/")
+    with urllib.request.urlopen(req, timeout=10) as r:
+        assert r.status == 200 and b"AeroProof AI" in r.read()
     st, rows = _call(base, f"/audit?run_id={rid}")
     assert st == 200 and [r["event"] for r in rows][-1] == "action_executed"

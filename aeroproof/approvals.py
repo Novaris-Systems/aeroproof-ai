@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 
 from .audit import AuditLog
+from .identity import Approver
 from .policy_rules import TIER_APPROVER, TIER_DECISION_MINUTES
 
 
@@ -74,9 +75,19 @@ class ApprovalGate:
         action.proposed_at = rec["ts"]
         return action
 
-    def decide(self, action_id: str, decision: str, approver: str, approver_tier: int, comment: str = "") -> PendingAction:
+    def decide(self, action_id: str, decision: str, approver: str, approver_tier: int, comment: str = "",
+               credential: "Approver | None" = None) -> PendingAction:
+        """Record a human decision.
+
+        ``credential``: an :class:`~aeroproof.identity.Approver` from the registry. When given, the
+        approver's name and tier come from the registry (the typed values are ignored) and the record
+        is HMAC-signed (``identity: "signed"``). Without it the typed values are used and the record
+        says ``identity: "unverified"`` so a reviewer can tell the two apart.
+        """
         if decision not in {"approved", "rejected"}:
             raise ApprovalError("decision must be 'approved' or 'rejected'")
+        if credential is not None:
+            approver, approver_tier = credential.name, credential.tier
         if not approver.strip():
             raise ApprovalError("approver identity is required (MX-GV-001 §3.3)")
         action = self.get(action_id)
@@ -89,15 +100,18 @@ class ApprovalGate:
                 f"{action_id} requires Tier {action.required_tier} ({action.approver_role}); "
                 f"approver declared Tier {approver_tier}"
             )
-        rec = self.log.append(
-            f"action_{decision}",
-            action_id=action_id,
-            run_id=action.run_id,
-            approver=approver,
-            approver_tier=approver_tier,
-            comment=comment,
-            required_tier=action.required_tier,
-        )
+        from .audit import now_iso
+        from .identity import sign_decision
+
+        fields = dict(action_id=action_id, run_id=action.run_id, approver=approver, approver_tier=approver_tier,
+                      comment=comment, required_tier=action.required_tier)
+        if credential is not None:
+            ts = now_iso()
+            fields.update(identity="signed", approver_id=credential.approver_id)
+            fields["signature"] = sign_decision({"event": f"action_{decision}", "ts": ts, **fields}, credential.secret)
+            rec = self.log.append(f"action_{decision}", ts=ts, **fields)
+        else:
+            rec = self.log.append(f"action_{decision}", identity="unverified", **fields)
         action.status = decision
         action.decided_at = rec["ts"]
         action.approver = approver

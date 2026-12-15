@@ -13,3 +13,6 @@ service = ["starlette>=0.37", "uvicorn>=0.29"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+aeroproof = ["static/*.html"]

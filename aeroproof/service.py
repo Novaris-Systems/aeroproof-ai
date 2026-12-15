@@ -2,10 +2,11 @@
 
 A thin Starlette app. It adds no behaviour of its own: every endpoint
 calls the same functions the CLI calls, so the gate's rules hold whether a
-decision arrives from a terminal or from HTTP. Identity is still a typed
-name and tier in the request body — the API makes the *shape* of a
-service real, not its security. Authentication is the first item in the
-gap list and is deliberately absent here rather than faked.
+decision arrives from a terminal or from HTTP. Decisions require a
+registry credential (M7): ``Authorization: Bearer <approver_id>:<secret>``;
+the tier comes from the registry and the decision is HMAC-signed. This is
+registry-backed shared-secret auth over HTTP — run it behind TLS; SSO and
+key rotation remain on the gap list.
 
     python -m aeroproof serve --port 8080
 
@@ -15,8 +16,8 @@ gap list and is deliberately absent here rather than faked.
     GET  /runs/{run_id}/actions
     GET  /actions/pending [?run_id=]
     GET  /actions/{id}
-    POST /actions/{id}/approve  {approver, tier, comment?}
-    POST /actions/{id}/reject   {approver, tier, comment?}
+    POST /actions/{id}/approve  {comment?}   Authorization: Bearer <approver_id>:<secret>
+    POST /actions/{id}/reject   {comment?}   (tier comes from the registry; decision is HMAC-signed)
     POST /actions/{id}/execute  {operator}
     GET  /audit[?run_id=]
     GET  /audit/verify
@@ -29,27 +30,59 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+import asyncio
+import contextlib
+from pathlib import Path
+
+from starlette.responses import HTMLResponse
+
 from . import __version__
 from .approvals import ApprovalError, ApprovalGate
 from .audit import AuditLog
 from .config import get_settings
 from .data import list_scenarios, load_scenario
 from .executors import ExecutionError, SimulatedExecutor
+from .identity import ApproverRegistry, IdentityError
+from .ops import anchor as _anchor, overdue_ids, sweep_overdue, verify_anchors, verify_signatures
+
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 def _err(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
 
-def create_app(log: AuditLog | None = None) -> Starlette:
+def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = None,
+               sweep_seconds: int = 60) -> Starlette:
     log = log or AuditLog()
     gate = ApprovalGate(log)
     executor = SimulatedExecutor(log)
+    registry = registry or ApproverRegistry()
+
+    def _credential(request: Request):
+        """Authorization: Bearer <approver_id>:<secret>. The API never accepts a typed tier."""
+        auth = request.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            raise IdentityError("missing Authorization: Bearer <approver_id>:<secret>")
+        token = auth[7:].strip()
+        if ":" not in token:
+            raise IdentityError("credential must be <approver_id>:<secret>")
+        aid, secret = token.split(":", 1)
+        if not registry.available:
+            raise IdentityError("no approver registry on the server (python -m aeroproof approvers init)")
+        return registry.authenticate(aid, secret)
+
+    async def ui(_: Request):
+        return HTMLResponse((STATIC_DIR / "approver.html").read_text(encoding="utf-8"))
 
     async def health(_: Request):
         v = log.verify()
+        ok_a, n_a, _ = verify_anchors(log)
+        ok_s, n_s, n_u, _ = verify_signatures(log, registry)
         return JSONResponse({"status": "ok", "version": __version__, "mode": "public prototype — simulated executors",
-                             "audit": {"ok": v.ok, "records": v.total, "chained": v.chained, "head": v.head}})
+                             "registry": registry.available,
+                             "audit": {"ok": v.ok and ok_a and ok_s, "records": v.total, "chained": v.chained, "head": v.head,
+                                       "anchors": n_a, "signed_decisions": n_s, "unverified_decisions": n_u}})
 
     async def scenarios(_: Request):
         out = []
@@ -79,7 +112,13 @@ def create_app(log: AuditLog | None = None) -> Starlette:
 
     async def pending(request: Request):
         rid = request.query_params.get("run_id")
-        return JSONResponse([{**a.to_dict(), "overdue": a.overdue()} for a in gate.pending(run_id=rid)])
+        flagged = overdue_ids(log)
+        return JSONResponse([{**a.to_dict(), "overdue": a.overdue(), "overdue_flagged": a.action_id in flagged}
+                             for a in gate.pending(run_id=rid)])
+
+    async def overdue(_: Request):
+        flagged = overdue_ids(log)
+        return JSONResponse([a.to_dict() for a in gate.pending() if a.action_id in flagged])
 
     async def get_action(request: Request):
         a = gate.get(request.path_params["action_id"])
@@ -89,14 +128,14 @@ def create_app(log: AuditLog | None = None) -> Starlette:
 
     def _decide(decision: str):
         async def fn(request: Request):
-            body = await request.json()
             try:
-                tier = int(body.get("tier"))
-            except (TypeError, ValueError):
-                return _err(422, "tier must be an integer 0-3")
+                cred = _credential(request)
+            except IdentityError as exc:
+                return _err(401, str(exc))
+            body = await request.json() if await request.body() else {}
             try:
-                a = gate.decide(request.path_params["action_id"], decision, str(body.get("approver", "")), tier,
-                                str(body.get("comment", "")))
+                a = gate.decide(request.path_params["action_id"], decision, cred.name, cred.tier,
+                                str(body.get("comment", "")), credential=cred)
             except ApprovalError as exc:
                 return _err(409, str(exc))
             return JSONResponse(a.to_dict())
@@ -118,18 +157,55 @@ def create_app(log: AuditLog | None = None) -> Starlette:
 
     async def verify(_: Request):
         v = log.verify()
-        return JSONResponse(v.__dict__, status_code=200 if v.ok else 409)
+        ok_a, n_a, why_a = verify_anchors(log)
+        ok_s, n_s, n_u, why_s = verify_signatures(log, registry)
+        ok = v.ok and ok_a and ok_s
+        return JSONResponse({"ok": ok, "chain": v.__dict__, "anchors": {"ok": ok_a, "count": n_a, "reason": why_a},
+                             "signatures": {"ok": ok_s, "signed": n_s, "unverified": n_u, "reason": why_s}},
+                            status_code=200 if ok else 409)
 
-    return Starlette(routes=[
+    async def do_anchor(request: Request):
+        try:
+            _credential(request)
+        except IdentityError as exc:
+            return _err(401, str(exc))
+        try:
+            a = _anchor(log)
+        except RuntimeError as exc:
+            return _err(409, str(exc))
+        return JSONResponse(a.__dict__, status_code=201)
+
+    async def do_sweep(_: Request):
+        flagged = sweep_overdue(log)
+        return JSONResponse([a.to_dict() for a in flagged])
+
+    async def _sweeper():
+        while True:
+            await asyncio.sleep(sweep_seconds)
+            with contextlib.suppress(Exception):
+                sweep_overdue(log)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        task = asyncio.create_task(_sweeper()) if sweep_seconds > 0 else None
+        yield
+        if task:
+            task.cancel()
+
+    return Starlette(lifespan=lifespan, routes=[
+        Route("/", ui),
         Route("/health", health),
         Route("/scenarios", scenarios),
         Route("/runs", create_run, methods=["POST"]),
         Route("/runs/{run_id}/actions", run_actions),
         Route("/actions/pending", pending),
+        Route("/actions/overdue", overdue),
+        Route("/actions/sweep", do_sweep, methods=["POST"]),
         Route("/actions/{action_id}", get_action),
         Route("/actions/{action_id}/approve", _decide("approved"), methods=["POST"]),
         Route("/actions/{action_id}/reject", _decide("rejected"), methods=["POST"]),
         Route("/actions/{action_id}/execute", execute, methods=["POST"]),
         Route("/audit", audit),
         Route("/audit/verify", verify),
+        Route("/audit/anchor", do_anchor, methods=["POST"]),
     ])

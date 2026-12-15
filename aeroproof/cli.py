@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -140,15 +141,77 @@ def _cmd_decide(decision: str):
     def fn(args: argparse.Namespace) -> int:
         from .approvals import ApprovalError, ApprovalGate
 
+        from .identity import ApproverRegistry, IdentityError
+
+        credential = None
         try:
-            a = ApprovalGate(_audit_log(args)).decide(args.action_id, decision, args.approver, args.tier, args.comment or "")
+            if getattr(args, "as_id", None):
+                secret = args.secret or os.getenv("AEROPROOF_APPROVER_SECRET", "")
+                credential = ApproverRegistry().authenticate(args.as_id, secret)
+            elif args.approver is None or args.tier is None:
+                print("error: give --as <approver-id> (registry) or both --approver and --tier (unverified)", file=sys.stderr)
+                return 2
+            a = ApprovalGate(_audit_log(args)).decide(args.action_id, decision, args.approver or "", args.tier or 0,
+                                                      args.comment or "", credential=credential)
+        except IdentityError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 7
         except ApprovalError as exc:
             print(f"refused: {exc}", file=sys.stderr)
             return 3
         _print_action(a)
+        print("    identity: " + ("signed (registry)" if credential else "unverified (typed tier)"))
         return 0
 
     return fn
+
+
+def _cmd_approvers(args: argparse.Namespace) -> int:
+    from .identity import ApproverRegistry, IdentityError, _registry_path
+
+    path = Path(args.path) if args.path else _registry_path()
+    if args.sub == "init":
+        try:
+            ApproverRegistry.write_template(path, overwrite=args.force)
+        except IdentityError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"Wrote approver registry template with fresh secrets: {path}")
+        print("Keep it out of git. Edit names/tiers; share each secret only with its approver.")
+        return 0
+    reg = ApproverRegistry(path)
+    if not reg.available:
+        print(f"No registry at {path}. Create one: python -m aeroproof approvers init")
+        return 1
+    for aid in reg.ids():
+        a = reg.get(aid)
+        print(f"  {aid:<10} Tier {a.tier}  {a.name}")
+    return 0
+
+
+def _cmd_overdue(args: argparse.Namespace) -> int:
+    from .ops import sweep_overdue
+
+    flagged = sweep_overdue(_audit_log(args))
+    if not flagged:
+        print("No newly overdue actions.")
+        return 0
+    for a in flagged:
+        print(f"OVERDUE  {a.action_id}  Tier {a.required_tier} ({a.approver_role})  proposed {a.proposed_at}")
+    return 0
+
+
+def _cmd_anchor(args: argparse.Namespace) -> int:
+    from .ops import anchor
+
+    try:
+        a = anchor(_audit_log(args), Path(args.anchors) if args.anchors else None)
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 6
+    print(f"anchored seq {a.seq} head {a.head} at {a.ts}")
+    print("Copy this line somewhere the log writer cannot change (ticket, email, WORM bucket).")
+    return 0
 
 
 def _cmd_audit(args: argparse.Namespace) -> int:
@@ -185,12 +248,20 @@ def _cmd_execute(args: argparse.Namespace) -> int:
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
-    v = _audit_log(args).verify()
-    print(f"{'OK' if v.ok else 'BROKEN'}: {v.reason}")
-    print(f"    records: {v.total}   chained: {v.chained}   unchained: {v.unchained}   head: {v.head[:16]}…")
+    from .identity import ApproverRegistry
+    from .ops import verify_anchors, verify_signatures
+
+    log = _audit_log(args)
+    v = log.verify()
+    print(f"chain      {'OK' if v.ok else 'BROKEN'}: {v.reason}")
+    print(f"           records: {v.total}   chained: {v.chained}   unchained: {v.unchained}   head: {v.head[:16]}…")
     if not v.ok:
-        print(f"    first break at seq {v.first_break}")
-    return 0 if v.ok else 6
+        print(f"           first break at seq {v.first_break}")
+    ok_a, n_a, why_a = verify_anchors(log, Path(args.anchors) if args.anchors else None)
+    print(f"anchors    {'OK' if ok_a else 'BROKEN'}: {why_a}")
+    ok_s, n_s, n_u, why_s = verify_signatures(log, ApproverRegistry())
+    print(f"signatures {'OK' if ok_s else 'BROKEN'}: {why_s}")
+    return 0 if (v.ok and ok_a and ok_s) else 6
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
@@ -266,8 +337,10 @@ def main(argv: list[str] | None = None) -> int:
     for name, decision in (("approve", "approved"), ("reject", "rejected")):
         p = sub.add_parser(name, help=f"{name} a pending action as a human approver")
         p.add_argument("action_id")
-        p.add_argument("--approver", required=True, help="your name / identity (recorded)")
-        p.add_argument("--tier", required=True, type=int, choices=[0, 1, 2, 3], help="your approval tier")
+        p.add_argument("--as", dest="as_id", default=None, help="approver id from the registry (signed decision; tier comes from the registry)")
+        p.add_argument("--secret", default=None, help="approver secret (or set AEROPROOF_APPROVER_SECRET)")
+        p.add_argument("--approver", default=None, help="UNVERIFIED mode: your name (recorded as identity=unverified)")
+        p.add_argument("--tier", type=int, choices=[0, 1, 2, 3], default=None, help="UNVERIFIED mode: your tier")
         p.add_argument("--comment", default="")
         p.add_argument("--audit", default=None)
         p.set_defaults(fn=_cmd_decide(decision))
@@ -290,9 +363,26 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--audit", default=None)
     p.set_defaults(fn=_cmd_execute)
 
-    p = sub.add_parser("verify", help="verify the audit log's hash chain")
+    p = sub.add_parser("verify", help="verify the audit log: hash chain, anchors, decision signatures")
     p.add_argument("--audit", default=None)
+    p.add_argument("--anchors", default=None)
     p.set_defaults(fn=_cmd_verify)
+
+    # ---- M7: identity + operations ----
+    p = sub.add_parser("approvers", help="manage the approver registry (init | list)")
+    p.add_argument("sub", choices=["init", "list"])
+    p.add_argument("--path", default=None)
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(fn=_cmd_approvers)
+
+    p = sub.add_parser("overdue", help="flag pending actions past their tier's decision time limit (MX-GV-001 §5)")
+    p.add_argument("--audit", default=None)
+    p.set_defaults(fn=_cmd_overdue)
+
+    p = sub.add_parser("anchor", help="record the audit chain head outside the log")
+    p.add_argument("--audit", default=None)
+    p.add_argument("--anchors", default=None)
+    p.set_defaults(fn=_cmd_anchor)
 
     p = sub.add_parser("serve", help="run the HTTP API (requires uvicorn + starlette)")
     p.add_argument("--host", default="127.0.0.1")
