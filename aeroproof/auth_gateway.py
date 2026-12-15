@@ -27,6 +27,7 @@ import base64
 import hashlib
 import json
 import secrets as _secrets
+from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -79,10 +80,13 @@ def make_handler(users: GatewayUsers):
             self.wfile.write(body)
 
         def do_GET(self):  # noqa: N802
-            if self.path == "/health":
+            # Caddy's forward_auth keeps the original query string on the sub-request
+            # (/verify?run_id=...), so match on the path alone.
+            path = urlsplit(self.path).path
+            if path == "/health":
                 return self._send(200, json.dumps({"status": "ok", "users": len(users.users)}).encode(),
                                   {"Content-Type": "application/json"})
-            if self.path != "/verify":
+            if path != "/verify":
                 return self._send(404)
             auth = self.headers.get("Authorization", "")
             if auth.startswith("Basic "):
