@@ -17,8 +17,17 @@ T0 = datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc)
 
 
 def _reg(tmp_path: Path) -> ApproverRegistry:
-    ApproverRegistry.write_template(tmp_path / "approvers.json")
-    return ApproverRegistry(tmp_path / "approvers.json")
+    path = tmp_path / "approvers.json"
+    ApproverRegistry.write_template(path)
+    # write_template stamps `created` with the wall clock; pin it before T0 so tests that
+    # authenticate "at=T0" stay deterministic on any date (identity._now() is left untouched).
+    data = json.loads(path.read_text())
+    for entry in data.values():
+        if isinstance(entry, dict):
+            for key in entry.get("keys", []):
+                key["created"] = (T0 - timedelta(days=1)).isoformat(timespec="seconds")
+    path.write_text(json.dumps(data, indent=2))
+    return ApproverRegistry(path)
 
 
 def _decide(log: AuditLog, reg: ApproverRegistry, aid: str, secret: str, action_id: str, at: datetime, tier=1):
