@@ -30,3 +30,103 @@ jobs:
         with:
           name: eval-results-py${{ matrix.python-version }}
           path: evals/ci-results/
+
+  dependency-audit:
+    # M9: known-vulnerability scan of the pinned-minimum dependency set, including the
+    # optional API extras the container installs. Fails the build on any advisory.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt starlette uvicorn pip-audit
+      - name: pip-audit (installed environment)
+        run: pip-audit --strict --desc on
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: test-and-eval
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t aeroproof-ai:ci .
+      - name: Smoke-test the API in the container
+        run: |
+          docker run -d --rm -p 8080:8080 --name aeroproof aeroproof-ai:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8080/health | grep -q '"status":"ok"'
+          docker stop aeroproof
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    needs: docker-build
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bring the stack up (Caddy TLS + api + anchor-store)
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: HTTPS health through Caddy, approver page, anchor round-trip
+        run: |
+          set -e
+          curl -sk https://localhost/health | tee health.json
+          grep -q '"status":"ok"' health.json
+          grep -q '"remote_anchors":{"ok":true' health.json
+          curl -sk https://localhost/ | grep -q "AeroProof AI"
+          # plain HTTP must redirect to HTTPS
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost/health); test "$code" = "301" -o "$code" = "308"
+          # run a scenario, approve with the generated registry, execute, anchor, verify remotely
+          SECRET=$(docker compose exec -T api python -c "import json;print(json.load(open('/app/.aeroproof/approvers.json'))['ruba']['keys'][-1]['secret'])")
+          RUN=$(curl -sk -X POST https://localhost/runs -H 'Content-Type: application/json' -d '{"scenario_id":"SCN-002"}')
+          AID=$(echo "$RUN" | python3 -c "import json,sys;r=json.load(sys.stdin);print([a for a in r['actions'] if a['kind']=='care'][0]['action_id'])")
+          test "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://localhost/actions/$AID/execute -H 'Content-Type: application/json' -d '{"operator":"ci"}')" = "409"
+          curl -sk -X POST https://localhost/actions/$AID/approve -H "Authorization: Bearer ruba:$SECRET" -H 'Content-Type: application/json' -d '{"comment":"ci"}' | grep -q '"status":"approved"'
+          test "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://localhost/actions/$AID/execute -H 'Content-Type: application/json' -d '{"operator":"ci"}')" = "201"
+          curl -sk -X POST https://localhost/audit/anchor -H "Authorization: Bearer ruba:$SECRET" -H 'Content-Type: application/json' -d '{}' | grep -q '"remote":true'
+          curl -sk https://localhost/audit/verify | tee verify.json
+          grep -q '"ok":true' verify.json
+          # the anchor-store volume holds the head; the api container cannot write that file
+          docker compose exec -T anchor-store sh -c 'test -s /anchors/anchor-store.jsonl && cat /anchors/anchor-store.jsonl'
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color | tail -200
+      - name: Down
+        if: always()
+        run: docker compose down -v
+
+  compose-smoke-sso:
+    runs-on: ubuntu-latest
+    needs: docker-build
+    env:
+      CADDYFILE: Caddyfile.sso
+      AEROPROOF_PROXY_SECRET: ci-proxy-secret
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bring the stack up with the auth gateway in front
+        run: docker compose --profile sso up -d --build --wait --wait-timeout 240
+      - name: Identity comes from the gateway, not from the client
+        run: |
+          set -ex
+          curl -sk https://localhost/health | tee health.json; grep -q '"gateway_identity":true' health.json
+          code=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/whoami); test "$code" = "401"
+          # a client cannot forge identity headers through the proxy
+          code=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/whoami -H 'X-Forwarded-Email: ruba@example.test' -H 'X-Aeroproof-Proxy-Secret: ci-proxy-secret'); test "$code" = "401"
+          # sign in at the gateway with the generated password for ruba
+          PW=$(docker compose --profile sso logs auth-gateway --no-color | grep 'ruba@example.test' | tail -1 | awk '{print $NF}')
+          test -n "$PW"
+          curl -sk https://localhost/whoami -u "ruba@example.test:$PW" | tee who.json
+          grep -q '"identity":"sso"' who.json; grep -q '"tier":3' who.json
+          code=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/whoami -u 'ruba@example.test:wrong'); test "$code" = "401"
+          # full flow as the gateway identity
+          curl -sk -u "ruba@example.test:$PW" -X POST https://localhost/runs -H 'Content-Type: application/json' -d '{"scenario_id":"SCN-002"}' -o run.json -w '%{http_code}\n'
+          AID=$(python3 -c "import json;r=json.load(open('run.json'));print([a for a in r['actions'] if a['kind']=='care'][0]['action_id'])")
+          RUNID=$(python3 -c "import json;print(json.load(open('run.json'))['run_id'])")
+          curl -sk -u "ruba@example.test:$PW" -X POST https://localhost/actions/$AID/approve -H 'Content-Type: application/json' -d '{"comment":"sso ci"}' | tee approve.json; grep -q '"status":"approved"' approve.json
+          code=$(curl -sk -u "ruba@example.test:$PW" -o exec.json -w '%{http_code}' -X POST https://localhost/actions/$AID/execute -H 'Content-Type: application/json' -d '{"operator":"ci"}'); cat exec.json; test "$code" = "201"
+          curl -sk -u "ruba@example.test:$PW" "https://localhost/audit?run_id=$RUNID" -o audit.json -w '%{http_code}\n'; head -c 1500 audit.json; echo; grep -q '"identity":"sso"' audit.json
+          curl -sk -u "ruba@example.test:$PW" https://localhost/audit/verify | tee verify.json; grep -q '"ok":true' verify.json
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --profile sso logs --no-color | tail -200
+      - name: Down
+        if: always()
+        run: docker compose --profile sso down -v

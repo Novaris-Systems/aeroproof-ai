@@ -1,0 +1,9 @@
+.git
+.aeroproof
+.env
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+traces
+docs/demo

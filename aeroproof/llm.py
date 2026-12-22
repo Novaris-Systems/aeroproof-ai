@@ -6,8 +6,10 @@
   evaluation harness in M3 has a grounded baseline to compare against.
 * ``AnthropicLLM`` — calls the Claude Messages API with a system prompt
   that restricts the answer to the supplied context and requires
-  citations. Requires ANTHROPIC_API_KEY and the ``anthropic`` package.
-  This path is wired but has NOT been executed in CI; see README "Status".
+  citations. Requires ANTHROPIC_API_KEY and the ``anthropic`` package,
+  unless a client object is injected (tests pass a fake client, so the
+  request shape and response parsing are verified offline). The live API
+  call itself is NOT executed in CI; see README "Status" and the M5 note.
 """
 
 from __future__ import annotations
@@ -72,27 +74,33 @@ class ExtractiveLLM(LLM):
 class AnthropicLLM(LLM):
     name = "anthropic"
 
-    def __init__(self, model: str, max_tokens: int = 800) -> None:
-        if not os.getenv("ANTHROPIC_API_KEY"):
-            raise RuntimeError("ANTHROPIC_API_KEY is not set; cannot use the anthropic LLM.")
-        try:
-            import anthropic  # type: ignore
-        except ImportError as exc:  # pragma: no cover
-            raise RuntimeError("Install the 'anthropic' package to use the anthropic LLM.") from exc
-        self._client = anthropic.Anthropic()
+    def __init__(self, model: str, max_tokens: int = 800, client=None) -> None:
+        """``client`` is any object with ``messages.create(**kwargs)`` returning an
+        object with ``.content`` (blocks with ``.type``/``.text``) and ``.usage``.
+        ``None`` builds the real ``anthropic.Anthropic()`` client, which needs
+        ANTHROPIC_API_KEY and the package."""
+        if client is None:
+            if not os.getenv("ANTHROPIC_API_KEY"):
+                raise RuntimeError("ANTHROPIC_API_KEY is not set; cannot use the anthropic LLM.")
+            try:
+                import anthropic  # type: ignore
+            except ImportError as exc:  # pragma: no cover
+                raise RuntimeError("Install the 'anthropic' package to use the anthropic LLM.") from exc
+            client = anthropic.Anthropic()
+        self._client = client
         self._model = model
         self._max_tokens = max_tokens
 
-    def answer(self, question: str, hits: list[Hit]) -> LLMResponse:  # pragma: no cover — needs network
+    def build_request(self, question: str, hits: list[Hit]) -> dict:
+        """The exact Messages API request; exposed so it can be asserted in tests."""
+        user = f"Context passages:\n\n{format_context(hits)}\n\nQuestion: {question}"
+        return {"model": self._model, "max_tokens": self._max_tokens, "system": SYSTEM_PROMPT,
+                "messages": [{"role": "user", "content": user}]}
+
+    def answer(self, question: str, hits: list[Hit]) -> LLMResponse:
         if not hits:
             return LLMResponse("Not covered by the available policy documents.", model=self._model)
-        user = f"Context passages:\n\n{format_context(hits)}\n\nQuestion: {question}"
-        msg = self._client.messages.create(
-            model=self._model,
-            max_tokens=self._max_tokens,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user}],
-        )
+        msg = self._client.messages.create(**self.build_request(question, hits))
         text = "".join(block.text for block in msg.content if getattr(block, "type", "") == "text")
         return LLMResponse(
             text.strip(),
@@ -102,9 +110,9 @@ class AnthropicLLM(LLM):
         )
 
 
-def build_llm(kind: str, model: str, max_tokens: int) -> LLM:
+def build_llm(kind: str, model: str, max_tokens: int, client=None) -> LLM:
     if kind == "none":
         return ExtractiveLLM()
     if kind == "anthropic":
-        return AnthropicLLM(model=model, max_tokens=max_tokens)
+        return AnthropicLLM(model=model, max_tokens=max_tokens, client=client)
     raise ValueError(f"Unknown LLM '{kind}'. Use 'none' or 'anthropic'.")

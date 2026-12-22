@@ -9,6 +9,10 @@ dependencies = ["numpy>=1.26", "scikit-learn>=1.4", "python-dotenv>=1.0"]
 anthropic = ["anthropic>=0.40"]
 voyage = ["voyageai>=0.3"]
 dev = ["pytest>=8.0"]
+service = ["starlette>=0.37", "uvicorn>=0.29"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+aeroproof = ["static/*.html"]
