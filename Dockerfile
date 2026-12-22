@@ -1,7 +1,7 @@
 # AeroProof AI — public prototype, not a client delivery.
 # Runs the HTTP API with simulated executors. No API keys are required;
 # set AEROPROOF_LLM=anthropic and ANTHROPIC_API_KEY at run time to use Claude.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 WORKDIR /app
 COPY requirements.txt pyproject.toml ./
