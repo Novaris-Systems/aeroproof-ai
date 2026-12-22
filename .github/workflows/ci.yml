@@ -84,6 +84,14 @@ jobs:
           curl -sk -X POST https://localhost/audit/anchor -H "Authorization: Bearer ruba:$SECRET" -H 'Content-Type: application/json' -d '{}' | grep -q '"remote":true'
           curl -sk https://localhost/audit/verify | tee verify.json
           grep -q '"ok":true' verify.json
+          # M11: metrics derived from the same log; the decision above shows up as a signed approval
+          curl -sk https://localhost/metrics | tee metrics.txt
+          grep -q 'aeroproof_runs_total 1' metrics.txt
+          grep -q 'aeroproof_decisions_total{status="approved",tier="1",identity="signed"} 1' metrics.txt
+          grep -q 'aeroproof_audit_verified{check="remote_anchors"} 1' metrics.txt
+          # the api's request log is JSON, one line per request, no credential in it
+          docker compose logs --no-color api | grep -q '"event": "http_request"'
+          ! docker compose logs --no-color api | grep -q "$SECRET"
           # the anchor-store volume holds the head; the api container cannot write that file
           docker compose exec -T anchor-store sh -c 'test -s /anchors/anchor-store.jsonl && cat /anchors/anchor-store.jsonl'
       - name: Logs on failure

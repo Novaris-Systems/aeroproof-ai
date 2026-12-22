@@ -338,7 +338,18 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     from .service import create_app
 
-    uvicorn.run(create_app(_audit_log(args)), host=args.host, port=args.port, log_level="info")
+    # M11: the app writes one structured line per request; uvicorn's own access log is off to avoid duplicates
+    uvicorn.run(create_app(_audit_log(args)), host=args.host, port=args.port, log_level="info", access_log=False)
+    return 0
+
+
+def _cmd_metrics(args: argparse.Namespace) -> int:
+    import json as _json
+
+    from .observability import compute_metrics, render_prometheus
+
+    m = compute_metrics(_audit_log(args))
+    print(_json.dumps(m, indent=2) if args.json else render_prometheus(m), end="" if not args.json else "\n")
     return 0
 
 
@@ -431,6 +442,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--operator", required=True, help="who is triggering execution (recorded)")
     p.add_argument("--audit", default=None)
     p.set_defaults(fn=_cmd_execute)
+
+    p = sub.add_parser("metrics", help="operational metrics derived from the audit log (Prometheus text, or --json)")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--audit", default=None)
+    p.set_defaults(fn=_cmd_metrics)
 
     p = sub.add_parser("verify", help="verify the audit log: hash chain, anchors, decision signatures")
     p.add_argument("--audit", default=None)

@@ -51,7 +51,7 @@ What separates this prototype from something an enterprise could run. Each item 
 | Secrets | `.env` on the operator's machine | Vault or cloud secret manager; no keys in process environment for long-running services |
 | Retrieval | TF-IDF, full scan, single SQLite file | Dense embeddings, ANN index, ingestion pipeline with document versioning and access control per document |
 | LLM path | Request/response handling unit-tested; live call unverified; injection suite prepared, unrun | Verified against the harness (M5); injection results acted on; rate limits and cost controls |
-| Observability | CLI output and the audit log | Structured logs, traces per run, metrics on approval latency and overdue actions, alerting |
+| Observability | **M11:** `/metrics` (Prometheus) derived from the audit log — decision latency per tier against the policy limit, pending and overdue by tier; JSON request log; alert webhook for overdue actions and failed verification | Dashboards, retention of metrics, a pager behind the webhook, tracing across services |
 | Deployment | **M6–M8:** compose stack with Caddy TLS termination, api, anchor-store; health checks; CI brings it up and exercises it over HTTPS | Orchestration beyond one host, real certificate, rate limiter plugin |
 | Data | Synthetic CSV extract | Connectors to operational systems, PII handling, data-retention rules |
 | Security review | **M9:** author's threat model in `SECURITY.md`; `pip-audit --strict` in CI; Dependabot | External review and penetration test before any client data |

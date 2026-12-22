@@ -46,6 +46,10 @@ services:
       AEROPROOF_PROXY_SECRET: ${AEROPROOF_PROXY_SECRET:-change-me-proxy-secret}
       AEROPROOF_LLM: ${AEROPROOF_LLM:-none}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # M11 observability: JSON request log on stdout; alerts (overdue actions, failed verification) to a webhook if set
+      AEROPROOF_LOG_FORMAT: ${AEROPROOF_LOG_FORMAT:-json}
+      AEROPROOF_ALERT_WEBHOOK: ${AEROPROOF_ALERT_WEBHOOK:-}
+      AEROPROOF_ALERT_TOKEN: ${AEROPROOF_ALERT_TOKEN:-}
     command: >
       sh -c "test -f /app/.aeroproof/index.sqlite || python -m aeroproof ingest;
              test -f /app/.aeroproof/approvers.json || python -m aeroproof approvers init;

@@ -24,6 +24,7 @@ An independent initiative by Novaris Systems
 | Deployable stack (TLS via Caddy, separate append-only anchor store, automatic anchoring, compose smoke test in CI) | M8 | **Done** — `docker compose up` → https://localhost/; the api cannot write the anchor store's file, so a rewritten audit log is caught by `verify` ([architecture](docs/architecture/m8-deployable-stack.md)) |
 | Credential lifecycle and security statement (keyed approver credentials with rotation / expiry / revocation, `pip-audit` in CI, Dependabot, `SECURITY.md`) | M9 | **Done** — a leaked key can be retired without invalidating the decisions it signed; `verify` fails any decision timestamped outside its key's validity window ([architecture](docs/architecture/m9-credential-lifecycle.md) · [SECURITY.md](SECURITY.md)) |
 | Gateway identity — the SSO shape (forward-auth headers guarded by a proxy secret, tiers from the registry, decisions recorded as `sso` and signed; mock gateway for dev/CI, drop-in for oauth2-proxy/Authelia) | M10 | **Done** — `CADDYFILE=Caddyfile.sso docker compose --profile sso up`; CI proves a client cannot forge identity ([architecture](docs/architecture/m10-gateway-identity.md)) |
+| Observability (Prometheus metrics derived from the audit log, JSON request log, alert webhook for overdue actions and failed verification) | M11 | **Done** — `GET /metrics` · `python -m aeroproof metrics` · `AEROPROOF_ALERT_WEBHOOK` ([architecture](docs/architecture/m11-observability.md)) |
 
 ## Architecture
 
@@ -119,6 +120,7 @@ python -m aeroproof overdue                           # flag actions past their 
 python -m aeroproof anchor                            # record the chain head outside the log
 python -m aeroproof verify                            # chain + anchors + signatures
 python -m aeroproof serve                             # then open http://127.0.0.1:8080/  (approver page)
+python -m aeroproof metrics                           # M11: Prometheus text from the audit log (--json for JSON); also GET /metrics
 ```
 
 ## Full stack (M8)
@@ -253,6 +255,7 @@ aeroproof/                 application package
   evaluate                                                            (M3: evaluation harness)
   executors, service                                                  (M6: gated execution, HTTP API)
   identity, ops, static/approver.html                                 (M7: registry, signed decisions, overdue, anchors, UI; M9: key lifecycle)
+  observability                                                       (M11: metrics, request log, alert webhook)
   anchor_server                                                       (M8: append-only anchor store)
   auth_gateway                                                        (M10: mock forward-auth gateway)
 deploy/Caddyfile, Caddyfile.sso, docker-compose.yml                   (M8/M10: TLS stack; sso profile)

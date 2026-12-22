@@ -34,6 +34,7 @@ These are listed so nobody mistakes the demo for a product. Each is a row of the
 - **Operator ≠ approver is recorded, not enforced.**
 - **No penetration test and no external review** have been performed. The threat model above is the author's.
 - **Prompt injection** is measured only once the LLM path is run (M5); until then the extractive baseline echoes passages verbatim by design and is not a defence.
+- **Metrics and logs:** `/metrics` carries only tiers, kinds, statuses and identity modes — no names or ids — and is reachable without a credential; restrict it at the proxy beyond a demo. The request log holds approver ids and paths, never the `Authorization` header or a body. Alert payloads name actions and tiers, not people.
 - **PII:** the synthetic passenger extract contains no real people; the audit log stores passenger ids and contact *flags*, not contact details. No retention or deletion policy exists.
 
 ## Practices in this repository

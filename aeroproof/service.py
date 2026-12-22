@@ -21,13 +21,17 @@ key rotation remain on the gap list.
     POST /actions/{id}/execute  {operator}
     GET  /audit[?run_id=]
     GET  /audit/verify
+    GET  /metrics                     Prometheus text exposition (M11); /metrics.json for the same as JSON
+
+Observability (M11): every request is logged as one JSON line (AEROPROOF_LOG_FORMAT=json|text|off);
+the overdue sweep and a periodic verification post alerts to AEROPROOF_ALERT_WEBHOOK when set.
 """
 
 from __future__ import annotations
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
 import asyncio
@@ -44,6 +48,7 @@ from .config import get_settings
 from .data import list_scenarios, load_scenario
 from .executors import ExecutionError, SimulatedExecutor
 from .identity import ApproverRegistry, IdentityError
+from .observability import Alerter, RequestLogger, compute_metrics, render_prometheus
 from .ops import RemoteAnchorSink, anchor as _anchor, anchor_if_changed, overdue_ids, sweep_overdue, verify_anchors, verify_remote_anchors, verify_signatures
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -54,12 +59,15 @@ def _err(status: int, message: str) -> JSONResponse:
 
 
 def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = None,
-               sweep_seconds: int = 60, anchor_seconds: int = 300, sink: RemoteAnchorSink | None = None) -> Starlette:
+               sweep_seconds: int = 60, anchor_seconds: int = 300, sink: RemoteAnchorSink | None = None,
+               verify_seconds: int = 300, alerter: Alerter | None = None, log_format: str | None = None,
+               log_sink=None) -> Starlette:
     log = log or AuditLog()
     gate = ApprovalGate(log)
     executor = SimulatedExecutor(log)
     registry = registry or ApproverRegistry()
     sink = sink or RemoteAnchorSink.from_env()
+    alerter = alerter or Alerter()
 
     proxy_secret = os.getenv("AEROPROOF_PROXY_SECRET", "")
 
@@ -76,7 +84,9 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
             if email:
                 if not registry.available:
                     raise IdentityError("no approver registry on the server")
-                return registry.by_email(email), "sso"
+                a = registry.by_email(email)
+                request.state.approver_id = a.approver_id
+                return a, "sso"
         auth = request.headers.get("authorization", "")
         if not auth.lower().startswith("bearer "):
             raise IdentityError("missing Authorization: Bearer <approver_id>:<secret>")
@@ -87,7 +97,9 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
         registry.refresh()  # M9: a rotation/revocation made on the host takes effect without a restart
         if not registry.available:
             raise IdentityError("no approver registry on the server (python -m aeroproof approvers init)")
-        return registry.authenticate(aid, secret), "signed"
+        a = registry.authenticate(aid, secret)
+        request.state.approver_id = a.approver_id
+        return a, "signed"
 
     async def ui(_: Request):
         return HTMLResponse((STATIC_DIR / "approver.html").read_text(encoding="utf-8"))
@@ -186,7 +198,7 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
         rows = log.for_run(rid) if rid else list(log.read())
         return JSONResponse(rows)
 
-    async def verify(_: Request):
+    def _full_verify() -> dict:
         v = log.verify()
         ok_a, n_a, why_a = verify_anchors(log)
         ok_s, n_s, n_u, why_s = verify_signatures(log, registry)
@@ -195,10 +207,39 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
             ok_r, n_r, why_r = verify_remote_anchors(log, sink)
             remote = {"ok": ok_r, "count": n_r, "reason": why_r}
         ok = v.ok and ok_a and ok_s and (remote is None or remote["ok"])
-        return JSONResponse({"ok": ok, "chain": v.__dict__, "anchors": {"ok": ok_a, "count": n_a, "reason": why_a},
-                             "remote_anchors": remote,
-                             "signatures": {"ok": ok_s, "signed": n_s, "unverified": n_u, "reason": why_s}},
-                            status_code=200 if ok else 409)
+        return {"ok": ok, "chain": v.__dict__, "anchors": {"ok": ok_a, "count": n_a, "reason": why_a},
+                "remote_anchors": remote,
+                "signatures": {"ok": ok_s, "signed": n_s, "unverified": n_u, "reason": why_s}}
+
+    def _verify_flags(res: dict) -> dict:
+        return {"chain": res["chain"]["ok"], "anchors": res["anchors"]["ok"], "signatures": res["signatures"]["ok"],
+                "remote_anchors": res["remote_anchors"]["ok"] if res["remote_anchors"] else None}
+
+    def _alert_if_broken(res: dict) -> None:
+        if res["ok"]:
+            return
+        reasons = {}
+        if not res["chain"]["ok"]:
+            reasons["chain"] = res["chain"].get("reason") or "broken"
+        if not res["anchors"]["ok"]:
+            reasons["anchors"] = res["anchors"]["reason"]
+        if not res["signatures"]["ok"]:
+            reasons["signatures"] = res["signatures"]["reason"]
+        if res["remote_anchors"] and not res["remote_anchors"]["ok"]:
+            reasons["remote_anchors"] = res["remote_anchors"]["reason"]
+        alerter.verify_failed(reasons)
+
+    async def verify(_: Request):
+        res = _full_verify()
+        _alert_if_broken(res)
+        return JSONResponse(res, status_code=200 if res["ok"] else 409)
+
+    async def metrics_json(_: Request):
+        return JSONResponse({**compute_metrics(log, verify=_verify_flags(_full_verify())), "alerts": dict(alerter.counts)})
+
+    async def metrics(_: Request):
+        m = compute_metrics(log, verify=_verify_flags(_full_verify()))
+        return PlainTextResponse(render_prometheus(m, dict(alerter.counts)), media_type="text/plain; version=0.0.4; charset=utf-8")
 
     async def do_anchor(request: Request):
         try:
@@ -211,15 +252,25 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
             return _err(409, str(exc))
         return JSONResponse({**a.__dict__, "remote": sink is not None}, status_code=201)
 
-    async def do_sweep(_: Request):
+    def _sweep() -> list:
         flagged = sweep_overdue(log)
-        return JSONResponse([a.to_dict() for a in flagged])
+        alerter.overdue(flagged)  # M11: one alert per newly overdue action; never raises
+        return flagged
+
+    async def do_sweep(_: Request):
+        return JSONResponse([a.to_dict() for a in _sweep()])
 
     async def _sweeper():
         while True:
             await asyncio.sleep(sweep_seconds)
             with contextlib.suppress(Exception):
-                sweep_overdue(log)
+                _sweep()
+
+    async def _verifier():
+        while True:
+            await asyncio.sleep(verify_seconds)
+            with contextlib.suppress(Exception):
+                _alert_if_broken(_full_verify())
 
     async def _anchorer():
         while True:
@@ -234,11 +285,13 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
             tasks.append(asyncio.create_task(_sweeper()))
         if anchor_seconds > 0:
             tasks.append(asyncio.create_task(_anchorer()))
+        if verify_seconds > 0:
+            tasks.append(asyncio.create_task(_verifier()))
         yield
         for task in tasks:
             task.cancel()
 
-    return Starlette(lifespan=lifespan, routes=[
+    app = Starlette(lifespan=lifespan, routes=[
         Route("/", ui),
         Route("/health", health),
         Route("/whoami", whoami),
@@ -255,4 +308,8 @@ def create_app(log: AuditLog | None = None, registry: ApproverRegistry | None = 
         Route("/audit", audit),
         Route("/audit/verify", verify),
         Route("/audit/anchor", do_anchor, methods=["POST"]),
+        Route("/metrics", metrics),
+        Route("/metrics.json", metrics_json),
     ])
+    app.state.alerter = alerter
+    return RequestLogger(app, fmt=log_format, sink=log_sink)
